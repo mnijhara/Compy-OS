@@ -1,0 +1,530 @@
+import type { AuditPolicy, AuditRule, LocalFile, RuleMatch } from './types';
+
+function regexLineMatcher(
+  pattern: RegExp,
+  options?: {
+    excludeLine?: RegExp;
+    excludeFile?: RegExp;
+    detail?: (match: RegExpExecArray, line: string) => string;
+  }
+): (file: LocalFile, lines: string[]) => RuleMatch[] {
+  return (file, lines) => {
+    if (options?.excludeFile && options.excludeFile.test(file.content)) {
+      return [];
+    }
+    const results: RuleMatch[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+      // Ignore pure single-line comments unless scanning config/env/sql
+      if (
+        trimmed.startsWith('//') ||
+        trimmed.startsWith('* ') ||
+        trimmed.startsWith('/*')
+      ) {
+        continue;
+      }
+      if (options?.excludeLine && options.excludeLine.test(rawLine)) {
+        continue;
+      }
+      const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
+      const re = new RegExp(pattern.source, flags);
+      const match = re.exec(rawLine);
+      if (match) {
+        results.push({
+          line: i + 1,
+          column: (match.index ?? 0) + 1,
+          snippet: rawLine.trim().slice(0, 180),
+          detail: options?.detail ? options.detail(match, rawLine) : undefined,
+        });
+      }
+    }
+    return results;
+  };
+}
+
+export const BUILTIN_RULES: AuditRule[] = [
+  // =========================================================================
+  // SECURITY / HACK PREVENTION RULES
+  // =========================================================================
+  {
+    id: 'SEC-001',
+    title: 'Hardcoded secret or credential literal',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-798',
+    summary:
+      'API keys, cloud tokens, JWT signing secrets, or private keys embedded directly in source or config files can be extracted from repositories, build bundles, or browser assets.',
+    blastRadius:
+      'Full unauthorized access to downstream cloud accounts, payment gateways, or session token forgery across all active users.',
+    remediation:
+      'Move credentials into a local secrets manager or runtime environment variables loaded at startup, and rotate any exposed token immediately.',
+    safeExample: `const signingSecret = process.env.JWT_SIGNING_SECRET;\nif (!signingSecret) {\n  throw new Error('JWT_SIGNING_SECRET must be set');\n}`,
+    match: regexLineMatcher(
+      /(?:(?:api[_-]?key|secret[_-]?key|jwt[_-]?secret|client[_-]?secret|auth[_-]?token|db[_-]?password|private[_-]?key)\s*[:=]\s*['"`][A-Za-z0-9_\-/.+=]{12,}['"`]|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/i,
+      {
+        excludeLine: /(?:MY_|YOUR_|EXAMPLE|PLACEHOLDER|CHANGEME|process\.env|import\.meta\.env|\$\{)/i,
+      }
+    ),
+  },
+  {
+    id: 'SEC-002',
+    title: 'SQL query built with string interpolation',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-89',
+    summary:
+      'Interpolating variables directly into SQL statements allows attackers to inject arbitrary SQL clauses to dump, modify, or wipe production databases.',
+    blastRadius:
+      'Complete data exfiltration, unauthorized account elevation, or destructive table deletion across tenant databases.',
+    remediation:
+      'Use parameterized queries or prepared statements with bound placeholders ($1, ?) instead of template literals or string concatenation.',
+    safeExample: `const rows = await db.query(\n  'SELECT id, email FROM users WHERE org_id = $1 AND status = $2',\n  [orgId, status]\n);`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java', '.rb', '.php'],
+    match: regexLineMatcher(
+      /(?:query|execute|raw)\s*\(\s*(?:`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{|['"][^'"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'"]*['"]\s*\+)/i
+    ),
+  },
+  {
+    id: 'SEC-003',
+    title: 'TLS certificate validation disabled',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-295',
+    summary:
+      'Disabling TLS certificate verification exposes internal service-to-service and upstream API traffic to silent man-in-the-middle interception and credential theft.',
+    blastRadius:
+      'Attackers on the network path can spoof identity providers, hijack session cookies, or inject malicious payloads into internal calls.',
+    remediation:
+      'Remove rejectUnauthorized: false and NODE_TLS_REJECT_UNAUTHORIZED=0; provision a valid internal CA certificate bundle instead.',
+    safeExample: `const agent = new https.Agent({\n  rejectUnauthorized: true,\n  ca: fs.readFileSync(process.env.INTERNAL_CA_PATH!),\n});`,
+    match: regexLineMatcher(
+      /(?:rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0['"]?|verify\s*=\s*False|InsecureSkipVerify\s*:\s*true)/
+    ),
+  },
+  {
+    id: 'SEC-004',
+    title: 'Dynamic code execution or shell command injection',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-78 / CWE-95',
+    summary:
+      'Calling eval(), new Function(), or passing interpolated strings to child_process.exec() enables remote code execution whenever untrusted data reaches the call.',
+    blastRadius:
+      'Full host or container takeover, lateral movement across cloud VPCs, and persistence inside production workloads.',
+    remediation:
+      'Replace eval() with safe JSON parsing or explicit lookup tables, and replace exec() with execFile()/spawn() passing argument arrays with shell: false.',
+    safeExample: `import { execFile } from 'node:child_process';\nexecFile('/usr/bin/convert', [inputPath, outputPath], { shell: false });`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py'],
+    match: regexLineMatcher(
+      /(?:\beval\s*\(|new\s+Function\s*\(|(?:exec|execSync)\s*\(\s*(?:`[^`]*\$\{|['"][^'"]*['"]\s*\+)|subprocess\.(?:run|Popen)\([^)]*shell\s*=\s*True)/
+    ),
+  },
+  {
+    id: 'SEC-005',
+    title: 'Unsafe HTML injection sink (XSS risk)',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-79',
+    summary:
+      'Writing dynamic strings to dangerouslySetInnerHTML, innerHTML, or document.write without strict sanitization enables cross-site scripting in user browsers.',
+    blastRadius:
+      'Session hijacking, credential harvesting, and unauthorized administrative actions executed under victim accounts.',
+    remediation:
+      'Render plain text through framework bindings, or sanitize HTML through an allowlist sanitizer such as DOMPurify before rendering.',
+    safeExample: `import DOMPurify from 'dompurify';\nconst cleanHtml = DOMPurify.sanitize(rawMarkup);\nreturn <div dangerouslySetInnerHTML={{ __html: cleanHtml }} />;`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.html', '.vue', '.svelte'],
+    match: (_file, lines) => {
+      const results: RuleMatch[] = [];
+      const sinkRe = /(?:dangerouslySetInnerHTML\s*=\s*\{\{\s*__html\s*:|\.innerHTML\s*=|\bdocument\.write\s*\()/;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+        const match = sinkRe.exec(line);
+        if (match) {
+          const contextWindow = lines.slice(Math.max(0, i - 6), i + 1).join('\n');
+          if (!/DOMPurify\.sanitize|sanitizeHtml/i.test(contextWindow)) {
+            results.push({
+              line: i + 1,
+              column: (match.index ?? 0) + 1,
+              snippet: trimmed.slice(0, 180),
+            });
+          }
+        }
+      }
+      return results;
+    },
+  },
+  {
+    id: 'SEC-006',
+    title: 'Overly permissive CORS policy',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-942',
+    summary:
+      'Wildcard CORS origins or reflecting arbitrary origins alongside credentialed requests permits malicious external sites to read private API responses.',
+    blastRadius:
+      'Cross-origin data theft of authenticated enterprise dashboards, customer records, and internal configuration endpoints.',
+    remediation:
+      'Enforce an explicit allowlist of trusted origins loaded from configuration and never combine wildcard origin with credentials: true.',
+    safeExample: `const ALLOWED_ORIGINS = new Set(['https://portal.company.internal']);\napp.use(cors({\n  origin: (origin, cb) => cb(null, Boolean(origin && ALLOWED_ORIGINS.has(origin))),\n  credentials: true,\n}));`,
+    match: regexLineMatcher(
+      /(?:Access-Control-Allow-Origin['"]?\s*[:=,]\s*['"]\*['"]|origin\s*:\s*(?:true|['"]\*['"]))/,
+      {
+        excludeLine: /ALLOWED_ORIGINS/i,
+      }
+    ),
+  },
+  {
+    id: 'SEC-007',
+    title: 'Weak cryptographic hash or non-cryptographic token generator',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-328 / CWE-338',
+    summary:
+      'Using MD5/SHA-1 for password or integrity checks, or Math.random() to mint session tokens and reset codes, makes tokens predictable and hashes crackable.',
+    blastRadius:
+      'Account takeover via predictable password reset links, session IDs, or offline credential cracking.',
+    remediation:
+      'Use crypto.randomBytes() / crypto.randomUUID() for tokens, and Argon2id, scrypt, or bcrypt for password hashing.',
+    safeExample: `import { randomBytes, scryptSync } from 'node:crypto';\nconst token = randomBytes(32).toString('hex');`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go'],
+    match: regexLineMatcher(
+      /(?:createHash\s*\(\s*['"](?:md5|sha1)['"]\s*\)|hashlib\.(?:md5|sha1)\s*\(|(?:token|secret|session|nonce|otp|resetCode)\s*[:=].*Math\.random\s*\()/i
+    ),
+  },
+  {
+    id: 'SEC-008',
+    title: 'Unrestricted network exposure (0.0.0.0/0)',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-284',
+    summary:
+      'Infrastructure rules opening SSH, database, or internal administrative ports to 0.0.0.0/0 expose critical control planes directly to the public internet.',
+    blastRadius:
+      'Automated brute-force compromise, ransomware deployment, or direct database infiltration.',
+    remediation:
+      'Restrict ingress CIDR blocks to corporate VPN, bastion subnets, or private VPC ranges only.',
+    safeExample: `cidr_blocks = ["10.24.0.0/16"] # Internal VPC subnet only`,
+    fileExtensions: ['.tf', '.yaml', '.yml', '.json', '.conf'],
+    match: regexLineMatcher(
+      /(?:0\.0\.0\.0\/0|::\/0)/,
+      {
+        excludeLine: /(?:egress|outbound|route_table|default_route|gateway)/i,
+      }
+    ),
+  },
+  {
+    id: 'SEC-009',
+    title: 'Container running as privileged root user or remote pipe-to-shell',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-250 / CWE-829',
+    summary:
+      'Executing containers as root or piping remote scripts directly into bash during builds expands container escape risk and supply-chain compromise.',
+    blastRadius:
+      'Compromised application process gains root privileges or executes tampered upstream install scripts during CI/CD builds.',
+    remediation:
+      'Switch to a dedicated non-root USER in Dockerfiles, and download checksum-verified artifacts instead of curl | sh.',
+    safeExample: `RUN addgroup -S app && adduser -S app -G app\nUSER app`,
+    fileNamePatterns: [/Dockerfile/i, /\.ya?ml$/i, /\.sh$/i],
+    match: (file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/curl\s+[^|\n]*\|\s*(?:ba)?sh\b|wget\s+[^|\n]*\|\s*(?:ba)?sh\b/i.test(line)) {
+          results.push({
+            line: i + 1,
+            column: 1,
+            snippet: line.trim().slice(0, 180),
+            detail: 'Unverified remote script piped directly into shell.',
+          });
+        }
+        if (/^\s*USER\s+root\b/i.test(line) || /privileged\s*:\s*true/i.test(line)) {
+          results.push({
+            line: i + 1,
+            column: 1,
+            snippet: line.trim().slice(0, 180),
+            detail: 'Workload explicitly requests root or privileged execution.',
+          });
+        }
+      }
+      if (/Dockerfile/i.test(file.path) && !/^\s*USER\s+(?!root\b)\S+/im.test(file.content)) {
+        const fromIdx = lines.findIndex((l) => /^\s*FROM\s+/i.test(l));
+        results.push({
+          line: fromIdx >= 0 ? fromIdx + 1 : 1,
+          column: 1,
+          snippet: (lines[fromIdx >= 0 ? fromIdx : 0] ?? 'Dockerfile').trim(),
+          detail: 'Dockerfile does not switch to a non-root USER before runtime.',
+        });
+      }
+      return results;
+    },
+  },
+  {
+    id: 'SEC-010',
+    title: 'Unpinned dependency version or floating container tag',
+    category: 'security',
+    severity: 'medium',
+    cweOrPattern: 'CWE-1104',
+    summary:
+      'Using "*", "latest", or unpinned container tags pulls unreviewed upstream updates into production builds automatically.',
+    blastRadius:
+      'Supply-chain hijacks or unexpected breaking upstream releases can take down or compromise every newly rolled-out build.',
+    remediation:
+      'Pin exact semantic versions or immutable image digests (sha256) and update dependencies via audited pull requests.',
+    safeExample: `FROM node:22.14.0-alpine@sha256:9b56...`,
+    fileNamePatterns: [/package\.json$/i, /Dockerfile/i, /\.ya?ml$/i],
+    match: regexLineMatcher(
+      /(?:"[^"]+"\s*:\s*"(?:\*|latest)"|^\s*FROM\s+\S+:latest\b|image:\s*\S+:latest\b)/i
+    ),
+  },
+
+  // =========================================================================
+  // SERVICE DISRUPTION & OUTAGE PREVENTION RULES
+  // =========================================================================
+  {
+    id: 'REL-001',
+    title: 'Outbound HTTP call without explicit timeout',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Cascading Outage / Hang',
+    summary:
+      'Calling fetch() or axios without an AbortSignal timeout causes connections to hang indefinitely when an upstream cloud vendor or third-party API degrades.',
+    blastRadius:
+      'Thread-pool and socket exhaustion cascades from a single degraded partner API into a full website or service outage.',
+    remediation:
+      'Attach AbortSignal.timeout(ms) on every fetch() call and configure explicit timeout + bounded retries with exponential backoff.',
+    safeExample: `const res = await fetch(endpoint, {\n  signal: AbortSignal.timeout(4000),\n});`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: (file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+        if (/\b(?:fetch|axios\.(?:get|post|put|delete|request))\s*\(/.test(line)) {
+          const windowText = lines.slice(i, Math.min(lines.length, i + 7)).join('\n');
+          if (!/(?:signal|timeout|AbortController|AbortSignal)/i.test(windowText)) {
+            results.push({
+              line: i + 1,
+              column: Math.max(1, line.search(/\b(?:fetch|axios)/) + 1),
+              snippet: trimmed.slice(0, 180),
+              detail: 'No timeout or AbortSignal found within call options.',
+            });
+          }
+        }
+      }
+      return results;
+    },
+  },
+  {
+    id: 'REL-002',
+    title: 'Blocking synchronous I/O inside runtime service path',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Event Loop Starvation',
+    summary:
+      'Synchronous filesystem or subprocess calls (readFileSync, writeFileSync, execSync) freeze the Node.js event loop for all concurrent requests until completion.',
+    blastRadius:
+      'Under normal traffic spikes or slow disk I/O, health checks time out, load balancers evict healthy nodes, and the service enters a restart storm.',
+    remediation:
+      'Replace synchronous calls with async fs/promises APIs or stream-based processing outside startup initialization.',
+    safeExample: `import { readFile } from 'node:fs/promises';\nconst payload = await readFile(configPath, 'utf8');`,
+    fileExtensions: ['.ts', '.js', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /\b(?:readFileSync|writeFileSync|appendFileSync|readdirSync|execSync|spawnSync)\s*\(/,
+      {
+        excludeLine: /(?:vite\.config|config\.ts|scripts\/)/i,
+      }
+    ),
+  },
+  {
+    id: 'REL-003',
+    title: 'Single-replica deployment or missing health/readiness probes',
+    category: 'disruption',
+    severity: 'critical',
+    cweOrPattern: 'Single Point of Failure',
+    summary:
+      'Running replicas: 1 or omitting readinessProbe/livenessProbe leaves zero redundancy during node maintenance, rolling updates, or process deadlocks.',
+    blastRadius:
+      'Guaranteed downtime on every deployment, zone outage, or silent memory hang where traffic continues routing to a dead instance.',
+    remediation:
+      'Set replicas >= 2 with PodDisruptionBudget and define both readinessProbe and livenessProbe with explicit resource limits.',
+    safeExample: `spec:\n  replicas: 3\n  template:\n    spec:\n      containers:\n        - name: api\n          readinessProbe:\n            httpGet: { path: /healthz, port: 8080 }\n          livenessProbe:\n            httpGet: { path: /livez, port: 8080 }`,
+    fileExtensions: ['.yaml', '.yml'],
+    match: (file, lines) => {
+      const results: RuleMatch[] = [];
+      const isDeployment = /kind:\s*Deployment\b/i.test(file.content);
+      for (let i = 0; i < lines.length; i++) {
+        if (/^\s*replicas:\s*1\b/.test(lines[i])) {
+          results.push({
+            line: i + 1,
+            column: 1,
+            snippet: lines[i].trim(),
+            detail: 'Single replica creates a single point of failure during rollouts or host failures.',
+          });
+        }
+      }
+      if (isDeployment) {
+        if (!/readinessProbe:/i.test(file.content)) {
+          const idx = lines.findIndex((l) => /containers:/i.test(l));
+          results.push({
+            line: idx >= 0 ? idx + 1 : 1,
+            column: 1,
+            snippet: (lines[idx >= 0 ? idx : 0] ?? 'containers:').trim(),
+            detail: 'Deployment lacks a readinessProbe; traffic can route to unready pods during rollout.',
+          });
+        }
+        if (!/limits:/i.test(file.content)) {
+          const idx = lines.findIndex((l) => /containers:/i.test(l));
+          results.push({
+            line: idx >= 0 ? idx + 1 : 1,
+            column: 1,
+            snippet: (lines[idx >= 0 ? idx : 0] ?? 'containers:').trim(),
+            detail: 'Container omits memory/CPU resource limits, risking noisy-neighbor node OOM crashes.',
+          });
+        }
+      }
+      return results;
+    },
+  },
+  {
+    id: 'REL-004',
+    title: 'Destructive database migration without safe expand-contract guard',
+    category: 'disruption',
+    severity: 'critical',
+    cweOrPattern: 'Irreversible Rollout Breakage',
+    summary:
+      'Executing DROP TABLE, TRUNCATE, or DROP COLUMN in a live rollout breaks running application instances immediately and makes zero-downtime rollback impossible.',
+    blastRadius:
+      'Immediate 500 error storm across existing pods during rolling deploys plus permanent data loss if a rollback is triggered.',
+    remediation:
+      'Use expand-and-contract migrations: stop reading/writing the column in release N, then drop it only in release N+1 after verifying traffic stability.',
+    safeExample: `-- Release N: add nullable column without locking table\nALTER TABLE billing_accounts ADD COLUMN IF NOT EXISTS retry_policy TEXT;`,
+    fileExtensions: ['.sql', '.ts', '.js', '.py'],
+    match: regexLineMatcher(
+      /\b(?:DROP\s+TABLE|TRUNCATE\s+TABLE|ALTER\s+TABLE\s+\S+\s+DROP\s+COLUMN)\b/i
+    ),
+  },
+  {
+    id: 'REL-005',
+    title: 'Unbounded database query or missing pagination limit',
+    category: 'disruption',
+    severity: 'medium',
+    cweOrPattern: 'Memory Exhaustion / OOM',
+    summary:
+      'Querying entire tables with SELECT * or findMany() without a LIMIT/take clause causes heap OOM crashes and database CPU spikes as datasets grow.',
+    blastRadius:
+      'Service crashes under production data volume, starving shared database connections across unrelated endpoints.',
+    remediation:
+      'Enforce explicit page size limits (LIMIT / take) and select only required columns.',
+    safeExample: `const orders = await prisma.order.findMany({\n  where: { tenantId },\n  take: 50,\n  orderBy: { createdAt: 'desc' },\n});`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.sql', '.py'],
+    match: (file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/\bSELECT\s+\*\s+FROM\b/i.test(line)) {
+          const windowText = lines.slice(i, Math.min(lines.length, i + 4)).join(' ');
+          if (!/\bLIMIT\b/i.test(windowText)) {
+            results.push({
+              line: i + 1,
+              column: 1,
+              snippet: line.trim().slice(0, 180),
+              detail: 'SELECT * query has no LIMIT clause.',
+            });
+          }
+        } else if (/\.findMany\s*\(\s*(?:\{\s*\}|\s*)\)/.test(line)) {
+          results.push({
+            line: i + 1,
+            column: 1,
+            snippet: line.trim().slice(0, 180),
+            detail: 'Unbounded findMany() without pagination take limit.',
+          });
+        }
+      }
+      return results;
+    },
+  },
+  {
+    id: 'REL-006',
+    title: 'Swallowed exception in empty catch block',
+    category: 'disruption',
+    severity: 'medium',
+    cweOrPattern: 'Silent Failure / Blind Spot',
+    summary:
+      'Empty catch blocks suppress runtime errors, hiding failed payments, dropped webhooks, or corrupted state until customers report an outage.',
+    blastRadius:
+      'Silent data drift and prolonged mean-time-to-detect (MTTD) during cascading partial failures.',
+    remediation:
+      'Log structured error context, emit a failure counter metric, and either propagate the error or trigger an explicit fallback path.',
+    safeExample: `try {\n  await syncBillingWebhook(event);\n} catch (err) {\n  logger.error({ err, eventId: event.id }, 'Billing webhook failed');\n  await deadLetterQueue.enqueue(event);\n}`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx'],
+    match: regexLineMatcher(/catch\s*(?:\([^)]*\))?\s*\{\s*\}/),
+  },
+  {
+    id: 'REL-007',
+    title: 'Hardcoded single-region cloud endpoint or raw IP address',
+    category: 'disruption',
+    severity: 'medium',
+    cweOrPattern: 'Regional Outage Lock-in',
+    summary:
+      'Hardcoding raw IP addresses or a single cloud region URL prevents automated DNS failover when a regional cloud zone experiences disruption.',
+    blastRadius:
+      'Service remains offline for the entire duration of an upstream cloud region outage because traffic cannot fail over cleanly.',
+    remediation:
+      'Route traffic through configurable multi-region DNS endpoints or environment-injected service discovery variables with fallback targets.',
+    safeExample: `const authBaseUrl = process.env.IDENTITY_ENDPOINT_URL ?? 'https://auth-global.company.internal';`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.json', '.yaml', '.yml', '.env', '.conf'],
+    match: regexLineMatcher(
+      /(?:https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?|https?:\/\/[a-z0-9.-]*\.(?:us-east-1|eu-west-1|eastus|westus2)\.(?:amazonaws\.com|azurewebsites\.net|database\.windows\.net))/i,
+      {
+        excludeLine: /(?:127\.0\.0\.1|0\.0\.0\.0|localhost|10\.\d+\.\d+\.\d+|192\.168\.)/i,
+      }
+    ),
+  },
+  {
+    id: 'REL-008',
+    title: 'Infinite retry loop without backoff or circuit breaker cap',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Retry Storm / Self-DDoS',
+    summary:
+      'Retrying failed network or queue operations inside an unbounded while(true) loop without backoff creates a retry storm that amplifies minor hiccups into total outage.',
+    blastRadius:
+      'Self-inflicted DDoS against your own identity, database, or payment services prevents recovery even after the original issue clears.',
+    remediation:
+      'Cap maximum retry attempts (e.g., max 3) with exponential backoff + jitter and wrap unstable dependencies in a circuit breaker.',
+    safeExample: `for (let attempt = 1; attempt <= 3; attempt++) {\n  try { return await callUpstream(); } catch (e) {\n    if (attempt === 3) throw e;\n    await delay(200 * 2 ** attempt + Math.random() * 100);\n  }\n}`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go'],
+    match: (file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (/while\s*\(\s*(?:true|1)\s*\)/.test(lines[i])) {
+          const windowText = lines.slice(i, Math.min(lines.length, i + 10)).join('\n');
+          if (/(?:fetch|axios|retry|request|connect|query)/i.test(windowText) && !/(?:maxRetries|maxAttempts|backoff|circuit)/i.test(windowText)) {
+            results.push({
+              line: i + 1,
+              column: 1,
+              snippet: lines[i].trim().slice(0, 180),
+              detail: 'Unbounded while(true) retry loop without retry cap or exponential backoff.',
+            });
+          }
+        }
+      }
+      return results;
+    },
+  },
+];
+
+export const DEFAULT_POLICY: AuditPolicy = {
+  disabledRuleIds: [],
+  blockOnNewCritical: true,
+  blockOnNewHighSecurity: true,
+  blockOnNewHighDisruption: true,
+  maxTotalCritical: 0,
+  maxTotalHigh: 5,
+  requireRollbackGuard: true,
+};

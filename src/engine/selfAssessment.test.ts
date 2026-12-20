@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_SCOPE_CHARTER,
+  SAMPLE_HARDENED_HEADERS,
+  SAMPLE_WEAK_HEADERS,
+  SECURITY_REVIEW_CONTROLS,
+  auditSecurityHeaders,
+  exportSelfAssessmentMarkdown,
+  getRelatedCodeFindings,
+  parseRawHeaders,
+  summarizeChecklist,
+} from './selfAssessment';
+import { runLocalAudit } from './analyzer';
+import { SAMPLE_WORKSPACES } from '../data/samples';
+
+test('parseRawHeaders skips status lines, comments, and preserves multiple Set-Cookie values', () => {
+  const raw = `HTTP/1.1 200 OK
+# comment
+Server: nginx/1.24.0
+Set-Cookie: a=1; Path=/
+Set-Cookie: b=2; Path=/; HttpOnly`;
+  const parsed = parseRawHeaders(raw);
+  assert.equal(parsed['server']?.[0], 'nginx/1.24.0');
+  assert.equal(parsed['set-cookie']?.length, 2);
+  assert.equal(parsed['# comment'], undefined);
+});
+
+test('auditSecurityHeaders flags missing hardening headers, weak cookies, wildcard CORS with credentials, and disclosures', () => {
+  const result = auditSecurityHeaders(SAMPLE_WEAK_HEADERS);
+  const ids = new Set(result.findings.map((f) => f.id));
+
+  assert.equal(result.bySeverity.critical, 1, 'Expected critical wildcard CORS + credentials finding');
+  assert.equal(ids.has('hdr-cors-critical'), true);
+  assert.equal(ids.has('hdr-hsts-missing'), true);
+  assert.equal(ids.has('hdr-csp-missing'), true);
+  assert.equal(ids.has('hdr-xcto'), true);
+  assert.equal(ids.has('hdr-framing'), true);
+  assert.equal(ids.has('hdr-referrer'), true);
+  assert.equal(ids.has('hdr-permissions'), true);
+  assert.equal(ids.has('hdr-server-version'), true);
+  assert.equal(ids.has('hdr-powered-by'), true);
+  assert.equal(ids.has('hdr-cookie-0'), true);
+  assert.equal(result.cookieCount, 1);
+});
+
+test('auditSecurityHeaders passes hardened header configuration with zero findings', () => {
+  const result = auditSecurityHeaders(SAMPLE_HARDENED_HEADERS);
+  assert.equal(result.findings.length, 0);
+  assert.ok(result.passedChecks.length >= 6);
+});
+
+test('auditSecurityHeaders handles empty input cleanly', () => {
+  const result = auditSecurityHeaders('   \n  ');
+  assert.equal(result.parsedHeaderCount, 0);
+  assert.equal(result.findings.length, 0);
+});
+
+test('correlates OWASP self-assessment controls with active local static audit findings', () => {
+  const report = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
+    projectName: SAMPLE_WORKSPACES[0].name,
+    sourceType: 'sample',
+  });
+
+  const injectionControl = SECURITY_REVIEW_CONTROLS.find((c) => c.id === 'CHK-03');
+  assert.ok(injectionControl);
+  const related = getRelatedCodeFindings(injectionControl, report);
+  assert.ok(related.some((f) => f.ruleId === 'SEC-002'), 'Expected SQL interpolation rule linked to CHK-03');
+  assert.ok(related.some((f) => f.ruleId === 'SEC-005'), 'Expected XSS sink rule linked to CHK-03');
+});
+
+test('summarizeChecklist and exportSelfAssessmentMarkdown produce accurate local summary', () => {
+  const state = {
+    'CHK-01': { status: 'verified' as const, notes: 'Tenant scoping reviewed in middleware', updatedAt: new Date().toISOString() },
+    'CHK-02': { status: 'needs_fix' as const, notes: 'Rotate sample secret before release', updatedAt: new Date().toISOString() },
+    'CHK-05': { status: 'na' as const, notes: 'Managed runtime', updatedAt: new Date().toISOString() },
+  };
+
+  const stats = summarizeChecklist(state);
+  assert.equal(stats.verified, 1);
+  assert.equal(stats.needsFix, 1);
+  assert.equal(stats.na, 1);
+  assert.equal(stats.applicable, SECURITY_REVIEW_CONTROLS.length - 1);
+  assert.equal(stats.completed, 2);
+
+  const report = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
+    projectName: SAMPLE_WORKSPACES[0].name,
+    sourceType: 'sample',
+  });
+  const headerResult = auditSecurityHeaders(SAMPLE_WEAK_HEADERS);
+  const md = exportSelfAssessmentMarkdown({
+    charter: { ...DEFAULT_SCOPE_CHARTER, authorizedConfirmed: true, ownerEmail: 'security@company.com' },
+    headerResult,
+    checklistState: state,
+    activeReport: report,
+  });
+
+  assert.ok(md.includes('Comply OS Authorized Self-Assessment Report'));
+  assert.ok(md.includes('0 outbound attack probes'));
+  assert.ok(md.includes('Tenant scoping reviewed in middleware'));
+  assert.ok(md.includes('hdr-cors-critical') === false && md.includes('Access-Control-Allow-Origin'));
+});
