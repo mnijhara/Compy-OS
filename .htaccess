@@ -1,0 +1,28 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Stop processing once already mapped into dist/
+  RewriteRule ^dist/ - [L]
+
+  # Always serve the compiled Vite entrypoint instead of raw source index.html
+  RewriteRule ^$ dist/index.html [L]
+  RewriteRule ^index\.html$ dist/index.html [L]
+
+  # Block direct access to hidden files, raw source code, and project configs
+  RewriteRule ^(\.(?!well-known)|src/(?!assets/)|package\.json|bun\.lock|metadata\.json|tsconfig\.json|vite\.config\.ts) - [F,L]
+
+  # Serve compiled static assets from dist/ (assets/*, src/assets/images/*, etc.)
+  RewriteCond %{DOCUMENT_ROOT}/dist/$1 -f
+  RewriteRule ^(.*)$ dist/$1 [L]
+
+  # Client-side SPA fallback
+  RewriteRule . dist/index.html [L]
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType application/javascript .js .mjs
+  AddType text/css .css
+  AddType image/svg+xml .svg
+  AddType image/jpeg .jpg .jpeg
+</IfModule>
