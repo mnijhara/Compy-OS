@@ -5,6 +5,7 @@ import {
   Download,
   EyeOff,
   FolderOpen,
+  Printer,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -27,7 +28,12 @@ interface AuditWorkspaceProps {
   skippedInfo?: { count: number; files: SkippedFileInfo[] } | null;
   onDismissSkippedInfo?: () => void;
   onOpenIntake: () => void;
-  onSuppressFinding: (finding: AuditFinding, reason: string) => void;
+  onSuppressFinding: (
+    finding: AuditFinding,
+    reason: string,
+    owner?: string,
+    expiresAt?: string
+  ) => void;
   onRestoreFinding: (fingerprint: string) => void;
 }
 
@@ -42,6 +48,8 @@ export function AuditWorkspace({
 }: AuditWorkspaceProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const slashGuardUntilRef = useRef<number>(0);
+  const slashPrevValueRef = useRef<string>('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | FindingCategory>('all');
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all');
   const [showSuppressed, setShowSuppressed] = useState(false);
@@ -49,6 +57,8 @@ export function AuditWorkspace({
     report.findings[0]?.id ?? null
   );
   const [suppressReason, setSuppressReason] = useState('');
+  const [suppressOwner, setSuppressOwner] = useState('');
+  const [suppressExpiry, setSuppressExpiry] = useState('');
   const [suppressError, setSuppressError] = useState<string | null>(null);
   const [showSuppressForm, setShowSuppressForm] = useState(false);
   const [copiedFix, setCopiedFix] = useState(false);
@@ -93,15 +103,17 @@ export function AuditWorkspace({
         e.preventDefault();
         e.stopPropagation();
         const el = searchInputRef.current;
-        if (el) {
-          el.focus();
-          const prev = el.value;
-          requestAnimationFrame(() => {
-            if (el.value === `${prev}/`) {
-              setSearchQuery(prev);
-            }
-          });
-        }
+        slashPrevValueRef.current = el?.value ?? '';
+        slashGuardUntilRef.current = Date.now() + 180;
+        // Defer focus past the current keydown/keypress cycle so browsers do not insert '/'
+        setTimeout(() => {
+          const input = searchInputRef.current;
+          if (!input) return;
+          input.focus();
+          if (input.value === `${slashPrevValueRef.current}/`) {
+            setSearchQuery(slashPrevValueRef.current);
+          }
+        }, 0);
       } else if ((e.key === 'j' || e.key === 'k') && filteredFindings.length > 0) {
         e.preventDefault();
         const curIdx = filteredFindings.findIndex((f) => f.id === selectedFinding?.id);
@@ -117,6 +129,18 @@ export function AuditWorkspace({
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [filteredFindings, selectedFinding]);
+
+  function handleSearchChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const val = e.target.value;
+    if (
+      Date.now() <= slashGuardUntilRef.current &&
+      val === `${slashPrevValueRef.current}/`
+    ) {
+      slashGuardUntilRef.current = 0;
+      return;
+    }
+    setSearchQuery(val);
+  }
 
   function handleCopyFix(code: string) {
     navigator.clipboard?.writeText(code).catch(() => {});
@@ -134,8 +158,10 @@ export function AuditWorkspace({
       );
       return;
     }
-    onSuppressFinding(selectedFinding, trimmed);
+    onSuppressFinding(selectedFinding, trimmed, suppressOwner, suppressExpiry);
     setSuppressReason('');
+    setSuppressOwner('');
+    setSuppressExpiry('');
     setSuppressError(null);
     setShowSuppressForm(false);
   }
@@ -202,7 +228,15 @@ export function AuditWorkspace({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <Printer className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+              Print / PDF
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -384,7 +418,7 @@ export function AuditWorkspace({
               id="finding-search"
               type="search"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={handleSearchChange}
               placeholder="Filter by file, rule ID, or code... (/)"
               className="w-full pl-9 pr-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
             />
@@ -603,11 +637,18 @@ export function AuditWorkspace({
               <div className="p-5 space-y-5 text-xs">
                 {selectedFinding.suppressed && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between gap-3">
-                    <div>
+                    <div className="space-y-0.5">
                       <p className="font-semibold text-slate-800">Suppressed locally</p>
-                      <p className="mt-0.5 text-slate-600">
+                      <p className="text-slate-600">
                         Reason: {selectedFinding.suppressionReason}
                       </p>
+                      {(selectedFinding.suppressionOwner || selectedFinding.suppressionExpiresAt) && (
+                        <p className="text-[11px] font-mono text-slate-500">
+                          {selectedFinding.suppressionOwner ? `Owner: ${selectedFinding.suppressionOwner}` : ''}
+                          {selectedFinding.suppressionOwner && selectedFinding.suppressionExpiresAt ? ' · ' : ''}
+                          {selectedFinding.suppressionExpiresAt ? `Expires: ${selectedFinding.suppressionExpiresAt}` : ''}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -617,6 +658,20 @@ export function AuditWorkspace({
                       <RotateCcw className="h-3 w-3" aria-hidden="true" />
                       Restore
                     </button>
+                  </div>
+                )}
+
+                {selectedFinding.suppressionExpired && !selectedFinding.suppressed && (
+                  <div
+                    role="alert"
+                    className="p-3 bg-red-50 border border-red-200 rounded-md text-[#991B1B] space-y-0.5"
+                  >
+                    <p className="font-semibold">Expired risk acceptance — reactivated</p>
+                    <p className="text-[11px]">
+                      Previous suppression expired on{' '}
+                      <span className="font-mono font-medium">{selectedFinding.suppressionExpiresAt}</span>
+                      {selectedFinding.suppressionOwner ? ` (owner: ${selectedFinding.suppressionOwner})` : ''}. Remediate or renew with an updated rationale.
+                    </p>
                   </div>
                 )}
 
@@ -743,6 +798,39 @@ export function AuditWorkspace({
                           placeholder="e.g. Ticket SEC-412 — mitigated by WAF rule, owner @alice"
                           className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
                         />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="suppress-owner-input"
+                              className="block text-[11px] font-medium text-slate-700 mb-1"
+                            >
+                              Approver / Owner (optional)
+                            </label>
+                            <input
+                              id="suppress-owner-input"
+                              type="text"
+                              value={suppressOwner}
+                              onChange={(e) => setSuppressOwner(e.target.value)}
+                              placeholder="e.g. @alice or secops@company.com"
+                              className="w-full px-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="suppress-expiry-input"
+                              className="block text-[11px] font-medium text-slate-700 mb-1"
+                            >
+                              Review / Expiry Date (optional)
+                            </label>
+                            <input
+                              id="suppress-expiry-input"
+                              type="date"
+                              value={suppressExpiry}
+                              onChange={(e) => setSuppressExpiry(e.target.value)}
+                              className="w-full px-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                            />
+                          </div>
+                        </div>
                         {suppressError && (
                           <p role="alert" className="text-xs text-[#DC2626]">
                             {suppressError}

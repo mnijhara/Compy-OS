@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Download, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
+import { isSuppressionExpired } from '../engine/analyzer';
+import { parseAndValidateSuppressionsJson } from '../engine/export';
 import { BUILTIN_RULES, DEFAULT_POLICY } from '../engine/rules';
 import type {
   AuditPolicy,
@@ -8,13 +10,45 @@ import type {
   FindingSeverity,
   SuppressionEntry,
 } from '../engine/types';
+import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText } from './SeverityLabel';
+
+const CUSTOM_RULE_TEMPLATES: CustomRuleDefinition[] = [
+  {
+    id: 'PCI-001',
+    title: 'Potential raw PAN / card number literal',
+    category: 'security',
+    severity: 'critical',
+    pattern: '\\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14})\\b',
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.json', '.sql'],
+    remediation: 'Never store or hardcode raw payment card numbers; use tokenized payment references.',
+  },
+  {
+    id: 'GQL-001',
+    title: 'GraphQL introspection enabled in production',
+    category: 'security',
+    severity: 'medium',
+    pattern: 'introspection\\s*:\\s*true',
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx'],
+    remediation: 'Disable GraphQL introspection when NODE_ENV === "production".',
+  },
+  {
+    id: 'OPS-001',
+    title: 'Unstructured console.log in server code',
+    category: 'disruption',
+    severity: 'low',
+    pattern: '\\bconsole\\.(?:log|debug)\\s*\\(',
+    fileExtensions: ['.ts', '.js', '.mjs', '.cjs'],
+    remediation: 'Replace console.log with a structured logger that redacts PII and secrets.',
+  },
+];
 
 interface PolicyRulesViewProps {
   policy: AuditPolicy;
   suppressions: SuppressionEntry[];
   onChangePolicy: (next: AuditPolicy) => void;
   onRestoreSuppression: (fingerprint: string) => void;
+  onImportSuppressions: (entries: SuppressionEntry[]) => void;
 }
 
 export function PolicyRulesView({
@@ -22,9 +56,15 @@ export function PolicyRulesView({
   suppressions,
   onChangePolicy,
   onRestoreSuppression,
+  onImportSuppressions,
 }: PolicyRulesViewProps) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | FindingCategory>('all');
+  const [suppressionImportMsg, setSuppressionImportMsg] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const suppressionFileRef = useRef<HTMLInputElement>(null);
 
   // Custom local policy rule builder state
   const [showCustomForm, setShowCustomForm] = useState(false);
@@ -662,8 +702,25 @@ export function PolicyRulesView({
         )}
 
         {customRules.length === 0 ? (
-          <div className="px-6 py-7 text-center text-xs text-slate-500">
-            No custom rules configured yet. Add a rule above to enforce team-specific standards locally.
+          <div className="px-6 py-7 text-center space-y-3 text-xs text-slate-500">
+            <p>No custom rules configured yet. Add a rule above or load a common template:</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {CUSTOM_RULE_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    onChangePolicy({
+                      ...policy,
+                      customRules: [...customRules, tpl],
+                    });
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-md transition-colors whitespace-nowrap"
+                >
+                  + {tpl.id}: {tpl.title.split(' ').slice(0, 3).join(' ')}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="divide-y divide-slate-100 text-xs">
@@ -715,14 +772,88 @@ export function PolicyRulesView({
 
       {/* Local Suppressions Ledger */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Local Finding Suppressions ({suppressions.length})
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Findings acknowledged locally by fingerprint. Restoring immediately re-enables them across baseline and rollout scans.
-          </p>
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Local Finding Suppressions ({suppressions.length})
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Risk acceptances tracked by fingerprint, owner, and expiry date. Expired entries reactivate automatically.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => suppressionFileRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              Import JSON
+            </button>
+            {suppressions.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  triggerLocalDownload(
+                    'comply-os-suppressions.json',
+                    JSON.stringify(
+                      {
+                        tool: 'Comply OS',
+                        exportedAt: new Date().toISOString(),
+                        suppressions,
+                      },
+                      null,
+                      2
+                    ),
+                    'application/json'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                Export JSON
+              </button>
+            )}
+            <input
+              ref={suppressionFileRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                try {
+                  const text = await file.text();
+                  const entries = parseAndValidateSuppressionsJson(text);
+                  onImportSuppressions(entries);
+                  setSuppressionImportMsg({
+                    kind: 'success',
+                    text: `Imported ${entries.length} suppression record(s) from ${file.name}.`,
+                  });
+                } catch (err) {
+                  setSuppressionImportMsg({
+                    kind: 'error',
+                    text: err instanceof Error ? err.message : 'Invalid suppressions JSON file.',
+                  });
+                }
+              }}
+            />
+          </div>
         </div>
+
+        {suppressionImportMsg && (
+          <div
+            role="status"
+            className={`mx-4 sm:mx-6 mt-3 px-3 py-2 text-xs rounded-md border ${
+              suppressionImportMsg.kind === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-[#047857]'
+                : 'bg-red-50 border-red-200 text-[#DC2626]'
+            }`}
+          >
+            {suppressionImportMsg.text}
+          </div>
+        )}
 
         {suppressions.length === 0 ? (
           <div className="px-6 py-8 text-center text-xs text-slate-500">
@@ -733,31 +864,41 @@ export function PolicyRulesView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 font-medium text-slate-600">
-                  <th className="py-2.5 pl-6 pr-3">Rule</th>
+                  <th className="py-2.5 pl-6 pr-3 whitespace-nowrap">Rule</th>
                   <th className="py-2.5 px-3">File</th>
                   <th className="py-2.5 px-3">Rationale</th>
-                  <th className="py-2.5 pl-3 pr-6 text-right">Action</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Owner / Expiry</th>
+                  <th className="py-2.5 pl-3 pr-6 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {suppressions.map((sup) => (
-                  <tr key={sup.fingerprint}>
-                    <td className="py-3 pl-6 pr-3 font-mono font-medium text-slate-800 whitespace-nowrap">
-                      {sup.ruleId}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-slate-600">{sup.filePath}</td>
-                    <td className="py-3 px-3 text-slate-700">{sup.reason}</td>
-                    <td className="py-3 pl-3 pr-6 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onRestoreSuppression(sup.fingerprint)}
-                        className="text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap"
-                      >
-                        Restore
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {suppressions.map((sup) => {
+                  const expired = isSuppressionExpired(sup);
+                  return (
+                    <tr key={sup.fingerprint} className={expired ? 'bg-red-50/40' : ''}>
+                      <td className="py-3 pl-6 pr-3 font-mono font-medium text-slate-800 whitespace-nowrap">
+                        {sup.ruleId}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-slate-600 break-all">{sup.filePath}</td>
+                      <td className="py-3 px-3 text-slate-700">{sup.reason}</td>
+                      <td className="py-3 px-3 font-mono text-[11px] whitespace-nowrap">
+                        <div className="text-slate-700">{sup.owner || '—'}</div>
+                        <div className={expired ? 'text-[#DC2626] font-semibold' : 'text-slate-500'}>
+                          {sup.expiresAt ? (expired ? `Expired (${sup.expiresAt})` : `Until ${sup.expiresAt}`) : 'No expiry'}
+                        </div>
+                      </td>
+                      <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onRestoreSuppression(sup.fingerprint)}
+                          className="text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap"
+                        >
+                          Restore
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

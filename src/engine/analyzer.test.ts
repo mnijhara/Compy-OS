@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runLocalAudit, applySuppressionsToReport, shouldSkipFile } from './analyzer';
+import {
+  runLocalAudit,
+  applySuppressionsToReport,
+  isSuppressionExpired,
+  shouldSkipFile,
+} from './analyzer';
 import { evaluateFeatureRollout } from './diff';
 import { DEFAULT_POLICY } from './rules';
 import {
@@ -11,6 +16,7 @@ import {
   exportRolloutMarkdown,
   generateLocalGateHookScript,
   parseAndValidatePolicyJson,
+  parseAndValidateSuppressionsJson,
   redactSecrets,
 } from './export';
 import { SAMPLE_ROLLOUT_PAIRS, SAMPLE_WORKSPACES } from '../data/samples';
@@ -377,4 +383,41 @@ test('compiles custom policy rules safely, skips invalid regexes, and round-trip
   const roundTripped = parseAndValidatePolicyJson(JSON.stringify(policyWithCustom));
   assert.equal(roundTripped.customRules?.length, 1);
   assert.equal(roundTripped.customRules?.[0].id, 'ORG-001');
+});
+
+test('expired risk acceptances reactivate findings, omit from hook script, and preserve owner/expiry metadata', () => {
+  const base = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
+    projectName: 'Expiry Check',
+    sourceType: 'sample',
+  });
+  const target = base.findings[0];
+  const expiredEntry = {
+    fingerprint: target.fingerprint,
+    ruleId: target.ruleId,
+    filePath: target.filePath,
+    reason: 'Temporary waiver pending infrastructure upgrade',
+    owner: 'ciso@company.com',
+    expiresAt: '2020-01-01',
+    createdAt: '2019-12-01T00:00:00.000Z',
+  };
+  assert.equal(isSuppressionExpired(expiredEntry), true);
+
+  const reactivated = applySuppressionsToReport(base, [expiredEntry]);
+  assert.equal(reactivated.summary.suppressedFindings, 0);
+  const f = reactivated.findings.find((x) => x.fingerprint === target.fingerprint);
+  assert.equal(f?.suppressed, false);
+  assert.equal(f?.suppressionExpired, true);
+  assert.equal(f?.suppressionOwner, 'ciso@company.com');
+
+  const md = exportAuditMarkdown(reactivated, DEFAULT_POLICY);
+  assert.ok(md.includes('EXPIRED (2020-01-01)'));
+
+  const hook = generateLocalGateHookScript(DEFAULT_POLICY, [expiredEntry]);
+  assert.ok(!hook.includes(`${target.ruleId}:${target.filePath}`));
+
+  const parsed = parseAndValidateSuppressionsJson(JSON.stringify({ suppressions: [expiredEntry] }));
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].owner, 'ciso@company.com');
+  assert.equal(parsed[0].expiresAt, '2020-01-01');
+  assert.throws(() => parseAndValidateSuppressionsJson('{}'));
 });

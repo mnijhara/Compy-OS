@@ -1,3 +1,4 @@
+import { isSuppressionExpired } from './analyzer';
 import type {
   AuditPolicy,
   AuditReport,
@@ -91,6 +92,9 @@ export function exportAuditMarkdown(report: AuditReport, policy?: AuditPolicy): 
         `- **Impact:** ${f.blastRadius}`,
         `- **Code:** \`${redactSecrets(f.snippet)}\``,
         `- **Remediation:** ${f.remediation}`,
+        ...(f.suppressionExpired
+          ? [`- **Risk Acceptance Status:** EXPIRED (${f.suppressionExpiresAt ?? 'past review date'}) — reactivated`]
+          : []),
         ''
       );
     }
@@ -99,9 +103,13 @@ export function exportAuditMarkdown(report: AuditReport, policy?: AuditPolicy): 
   if (suppressed.length > 0) {
     lines.push('## Suppressed Findings (Risk Acceptances)', '');
     for (const f of suppressed) {
+      const metaParts = [
+        f.suppressionOwner ? `Owner: ${f.suppressionOwner}` : null,
+        f.suppressionExpiresAt ? `Expires: ${f.suppressionExpiresAt}` : null,
+      ].filter(Boolean);
       lines.push(
         `- **[${f.severity.toUpperCase()}] ${f.ruleId}** \`${f.filePath}:${f.line}\` — ${f.title}`,
-        `  - Rationale: ${f.suppressionReason ?? 'No rationale recorded'}`
+        `  - Rationale: ${f.suppressionReason ?? 'No rationale recorded'}${metaParts.length ? ` (${metaParts.join(' · ')})` : ''}`
       );
     }
     lines.push('');
@@ -240,7 +248,13 @@ export function exportAuditSarif(report: AuditReport, policy?: AuditPolicy): str
                   {
                     kind: 'inSource',
                     status: 'accepted',
-                    justification: f.suppressionReason ?? 'Accepted locally',
+                    justification: [
+                      f.suppressionReason ?? 'Accepted locally',
+                      f.suppressionOwner ? `owner=${f.suppressionOwner}` : null,
+                      f.suppressionExpiresAt ? `expires=${f.suppressionExpiresAt}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' | '),
                   },
                 ],
               }
@@ -251,6 +265,48 @@ export function exportAuditSarif(report: AuditReport, policy?: AuditPolicy): str
   };
 
   return JSON.stringify(sarif, null, 2);
+}
+
+export function parseAndValidateSuppressionsJson(raw: string): SuppressionEntry[] {
+  const parsed = JSON.parse(raw) as unknown;
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).suppressions)
+      ? ((parsed as Record<string, unknown>).suppressions as unknown[])
+      : null;
+  if (!arr) {
+    throw new Error('Suppressions file must be a JSON array or an object with a "suppressions" array.');
+  }
+  const results: SuppressionEntry[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    if (
+      typeof obj.fingerprint !== 'string' ||
+      typeof obj.ruleId !== 'string' ||
+      typeof obj.filePath !== 'string' ||
+      typeof obj.reason !== 'string'
+    ) {
+      continue;
+    }
+    if (!obj.fingerprint.trim() || !obj.ruleId.trim() || !obj.filePath.trim() || obj.reason.trim().length < 4) {
+      continue;
+    }
+    results.push({
+      fingerprint: obj.fingerprint.trim(),
+      ruleId: obj.ruleId.trim(),
+      filePath: obj.filePath.trim(),
+      reason: obj.reason.trim(),
+      owner: typeof obj.owner === 'string' && obj.owner.trim() ? obj.owner.trim() : undefined,
+      expiresAt:
+        typeof obj.expiresAt === 'string' && obj.expiresAt.trim() ? obj.expiresAt.trim() : undefined,
+      createdAt:
+        typeof obj.createdAt === 'string' && obj.createdAt.trim()
+          ? obj.createdAt.trim()
+          : new Date().toISOString(),
+    });
+  }
+  return results;
 }
 
 export function parseAndValidatePolicyJson(raw: string): AuditPolicy {
@@ -336,7 +392,11 @@ export function generateLocalGateHookScript(
 ): string {
   const disabledSet = new Set(policy.disabledRuleIds);
   const suppressedPairs = Array.from(
-    new Set(suppressions.map((s) => `${s.ruleId}:${s.filePath.replace(/\\/g, '/').replace(/^\.\//, '')}`))
+    new Set(
+      suppressions
+        .filter((s) => !isSuppressionExpired(s))
+        .map((s) => `${s.ruleId}:${s.filePath.replace(/\\/g, '/').replace(/^\.\//, '')}`)
+    )
   );
   const checkEnabled = (ruleId: string) => !disabledSet.has(ruleId);
   const disabledBash = policy.disabledRuleIds.map(escapeBashSingleQuoted).join(' ');

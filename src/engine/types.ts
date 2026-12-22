@@ -54,6 +54,9 @@ export interface AuditFinding {
   detail?: string;
   suppressed?: boolean;
   suppressionReason?: string;
+  suppressionOwner?: string;
+  suppressionExpiresAt?: string;
+  suppressionExpired?: boolean;
 }
 
 export interface SkippedFileInfo {
@@ -66,6 +69,8 @@ export interface SuppressionEntry {
   ruleId: string;
   filePath: string;
   reason: string;
+  owner?: string;
+  expiresAt?: string;
   createdAt: string;
 }
 

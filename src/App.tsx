@@ -223,18 +223,34 @@ export default function App() {
     setActiveReport(reEvaluated);
   }
 
-  function handleSuppressFinding(finding: AuditFinding, reason: string) {
+  function handleSuppressFinding(
+    finding: AuditFinding,
+    reason: string,
+    owner?: string,
+    expiresAt?: string
+  ) {
     const entry: SuppressionEntry = {
       fingerprint: finding.fingerprint,
       ruleId: finding.ruleId,
       filePath: finding.filePath,
       reason,
+      owner: owner?.trim() || undefined,
+      expiresAt: expiresAt?.trim() || undefined,
       createdAt: new Date().toISOString(),
     };
     const nextSuppressions = [
       entry,
       ...suppressions.filter((s) => s.fingerprint !== finding.fingerprint),
     ];
+    setSuppressions(nextSuppressions);
+    setActiveReport((prev) => applySuppressionsToReport(prev, nextSuppressions));
+  }
+
+  function handleImportSuppressions(imported: SuppressionEntry[]) {
+    const byFp = new Map<string, SuppressionEntry>();
+    for (const s of suppressions) byFp.set(s.fingerprint, s);
+    for (const s of imported) byFp.set(s.fingerprint, s);
+    const nextSuppressions = Array.from(byFp.values());
     setSuppressions(nextSuppressions);
     setActiveReport((prev) => applySuppressionsToReport(prev, nextSuppressions));
   }
@@ -486,6 +502,7 @@ export default function App() {
               suppressions={suppressions}
               onChangePolicy={handlePolicyChange}
               onRestoreSuppression={handleRestoreFinding}
+              onImportSuppressions={handleImportSuppressions}
             />
           )}
           {activeNav === 'history' && (

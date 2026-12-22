@@ -116,6 +116,19 @@ export function computeFindingFingerprint(
   return `fp_${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+export function isSuppressionExpired(
+  entry: SuppressionEntry,
+  nowMs: number = Date.now()
+): boolean {
+  if (!entry.expiresAt) return false;
+  const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(entry.expiresAt)
+    ? `${entry.expiresAt}T23:59:59.999Z`
+    : entry.expiresAt;
+  const parsed = Date.parse(dateStr);
+  if (Number.isNaN(parsed)) return false;
+  return parsed < nowMs;
+}
+
 export interface ScanOptions {
   projectName: string;
   sourceType: AuditReport['sourceType'];
@@ -163,6 +176,7 @@ export function runLocalAudit(
           m.detail
         );
         const suppression = suppressionMap.get(fingerprint);
+        const expired = suppression ? isSuppressionExpired(suppression, start) : false;
         const lineIdx = Math.max(0, m.line - 1);
         const contextBefore = lines.slice(Math.max(0, lineIdx - 2), lineIdx);
         const contextAfter = lines.slice(lineIdx + 1, Math.min(lines.length, lineIdx + 3));
@@ -192,8 +206,11 @@ export function runLocalAudit(
           remediation: rule.remediation,
           safeExample: rule.safeExample,
           detail: m.detail,
-          suppressed: Boolean(suppression),
+          suppressed: Boolean(suppression) && !expired,
           suppressionReason: suppression?.reason,
+          suppressionOwner: suppression?.owner,
+          suppressionExpiresAt: suppression?.expiresAt,
+          suppressionExpired: expired || undefined,
         });
       }
     }
@@ -272,14 +289,19 @@ export function applySuppressionsToReport(
   report: AuditReport,
   suppressions: SuppressionEntry[]
 ): AuditReport {
+  const nowMs = Date.now();
   const map = new Map(suppressions.map((s) => [s.fingerprint, s]));
   const updatedFindings = report.findings
     .map((f) => {
       const sup = map.get(f.fingerprint);
+      const expired = sup ? isSuppressionExpired(sup, nowMs) : false;
       return {
         ...f,
-        suppressed: Boolean(sup),
+        suppressed: Boolean(sup) && !expired,
         suppressionReason: sup?.reason,
+        suppressionOwner: sup?.owner,
+        suppressionExpiresAt: sup?.expiresAt,
+        suppressionExpired: expired || undefined,
       };
     })
     .sort((a, b) => {
