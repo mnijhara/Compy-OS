@@ -10,19 +10,26 @@ import {
   Plus,
   Printer,
   Save,
+  Search,
   XOctagon,
 } from 'lucide-react';
 import type {
   AuditFinding,
   AuditPolicy,
   AuditReport,
+  FindingSeverity,
   LocalFile,
   RolloutDiffResult,
   SuppressionEntry,
 } from '../engine/types';
 import { runLocalAudit } from '../engine/analyzer';
 import { evaluateFeatureRollout } from '../engine/diff';
-import { exportRolloutJson, exportRolloutMarkdown } from '../engine/export';
+import {
+  exportFindingsCsv,
+  exportRolloutJson,
+  exportRolloutMarkdown,
+  redactSecrets,
+} from '../engine/export';
 import { SAMPLE_ROLLOUT_PAIRS } from '../data/samples';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText, VerdictText } from './SeverityLabel';
@@ -55,14 +62,32 @@ export function RolloutGateView({
   const [patchError, setPatchError] = useState<string | null>(null);
 
   const [diffTab, setDiffTab] = useState<DiffTab>('introduced');
+  const [diffSearch, setDiffSearch] = useState('');
+  const [diffSeverity, setDiffSeverity] = useState<'all' | FindingSeverity>('all');
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
   const [copiedFix, setCopiedFix] = useState(false);
+  const [copiedTicket, setCopiedTicket] = useState(false);
 
   function handleCopyFix(code: string) {
     navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedFix(true);
     setTimeout(() => setCopiedFix(false), 1800);
+  }
+
+  function handleCopyTicket(finding: AuditFinding) {
+    const ticket = [
+      `### [${finding.severity.toUpperCase()}] ${finding.ruleId} — ${finding.title}`,
+      `- **Delta Tab:** ${diffTab === 'introduced' ? 'New Risk Introduced' : diffTab === 'resolved' ? 'Resolved' : 'Carried Over'}`,
+      `- **Location:** \`${finding.filePath}:${finding.line}:${finding.column}\``,
+      `- **Reference:** ${finding.cweOrPattern}`,
+      `- **Code (redacted):** \`${redactSecrets(finding.snippet)}\``,
+      `- **Blast Radius:** ${finding.blastRadius}`,
+      `- **Required Fix:** ${finding.remediation}`,
+    ].join('\n');
+    navigator.clipboard?.writeText(ticket).catch(() => {});
+    setCopiedTicket(true);
+    setTimeout(() => setCopiedTicket(false), 1800);
   }
 
   const activePair = useMemo(
@@ -103,9 +128,22 @@ export function RolloutGateView({
         ? diffResult.resolved
         : diffResult.carriedOver;
 
+  const filteredList = useMemo(() => {
+    const q = diffSearch.trim().toLowerCase();
+    return currentList.filter((f) => {
+      if (diffSeverity !== 'all' && f.severity !== diffSeverity) return false;
+      if (!q) return true;
+      return (
+        f.ruleId.toLowerCase().includes(q) ||
+        f.title.toLowerCase().includes(q) ||
+        f.filePath.toLowerCase().includes(q)
+      );
+    });
+  }, [currentList, diffSearch, diffSeverity]);
+
   const selectedFinding = useMemo(
-    () => currentList.find((f) => f.id === selectedFindingId) ?? currentList[0] ?? null,
-    [currentList, selectedFindingId]
+    () => filteredList.find((f) => f.id === selectedFindingId) ?? filteredList[0] ?? null,
+    [filteredList, selectedFindingId]
   );
 
   function handleSelectPreset(pairId: string) {
@@ -465,59 +503,111 @@ export function RolloutGateView({
 
       {/* Segmented Diff Tabs & Table/Inspector */}
       <section className="space-y-4">
-        <div
-          className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-md w-fit max-w-full"
-          role="tablist"
-          aria-label="Rollout finding categories"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={diffTab === 'introduced'}
-            onClick={() => {
-              setDiffTab('introduced');
-              setSelectedFindingId(null);
-            }}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-              diffTab === 'introduced'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div
+            className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-md w-fit max-w-full"
+            role="tablist"
+            aria-label="Rollout finding categories"
           >
-            New Risks Introduced ({diffResult.introduced.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={diffTab === 'resolved'}
-            onClick={() => {
-              setDiffTab('resolved');
-              setSelectedFindingId(null);
-            }}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-              diffTab === 'resolved'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Resolved ({diffResult.resolved.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={diffTab === 'carriedOver'}
-            onClick={() => {
-              setDiffTab('carriedOver');
-              setSelectedFindingId(null);
-            }}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-              diffTab === 'carriedOver'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Carried Over ({diffResult.carriedOver.length})
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={diffTab === 'introduced'}
+              onClick={() => {
+                setDiffTab('introduced');
+                setSelectedFindingId(null);
+              }}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                diffTab === 'introduced'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              New Risks Introduced ({diffResult.introduced.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={diffTab === 'resolved'}
+              onClick={() => {
+                setDiffTab('resolved');
+                setSelectedFindingId(null);
+              }}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                diffTab === 'resolved'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Resolved ({diffResult.resolved.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={diffTab === 'carriedOver'}
+              onClick={() => {
+                setDiffTab('carriedOver');
+                setSelectedFindingId(null);
+              }}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                diffTab === 'carriedOver'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Carried Over ({diffResult.carriedOver.length})
+            </button>
+          </div>
+
+          {currentList.length > 0 && (
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-56">
+                <Search
+                  className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <label htmlFor="rollout-diff-search" className="sr-only">
+                  Filter rollout delta findings
+                </label>
+                <input
+                  id="rollout-diff-search"
+                  type="search"
+                  value={diffSearch}
+                  onChange={(e) => setDiffSearch(e.target.value)}
+                  placeholder="Filter rule or file..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+              </div>
+              <select
+                aria-label="Filter rollout delta by severity"
+                value={diffSeverity}
+                onChange={(e) =>
+                  setDiffSeverity(e.target.value as 'all' | FindingSeverity)
+                }
+                className="px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
+              >
+                <option value="all">All Severities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerLocalDownload(
+                    `rollout-${diffTab}.csv`,
+                    exportFindingsCsv(filteredList),
+                    'text/csv'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                Export CSV
+              </button>
+            </div>
+          )}
         </div>
 
         {currentList.length === 0 ? (
@@ -537,12 +627,26 @@ export function RolloutGateView({
               Switch tabs above to inspect resolved fixes or carried-over baseline findings.
             </p>
           </div>
+        ) : filteredList.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-lg px-6 py-8 text-center space-y-2 text-xs text-slate-600">
+            <p>No rollout findings match your current search or severity filter.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setDiffSearch('');
+                setDiffSeverity('all');
+              }}
+              className="font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+            >
+              Reset delta filters
+            </button>
+          </div>
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.85fr)] gap-6 items-start">
             <div className="bg-white border border-slate-200 rounded-lg overflow-hidden min-w-0">
               {/* Mobile Card View */}
               <div className="md:hidden divide-y divide-slate-100 text-xs">
-                {currentList.map((f) => {
+                {filteredList.map((f) => {
                   const active = selectedFinding?.id === f.id;
                   return (
                     <button
@@ -581,7 +685,7 @@ export function RolloutGateView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
-                    {currentList.map((f) => {
+                    {filteredList.map((f) => {
                       const active = selectedFinding?.id === f.id;
                       return (
                         <tr
@@ -624,12 +728,31 @@ export function RolloutGateView({
             {selectedFinding && (
               <aside className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs min-w-0">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SeverityText severity={selectedFinding.severity} />
-                    <span className="text-slate-300" aria-hidden="true">/</span>
-                    <span className="font-mono text-slate-600">
-                      {selectedFinding.ruleId} · {selectedFinding.cweOrPattern}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityText severity={selectedFinding.severity} />
+                      <span className="text-slate-300" aria-hidden="true">/</span>
+                      <span className="font-mono text-slate-600">
+                        {selectedFinding.ruleId} · {selectedFinding.cweOrPattern}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTicket(selectedFinding)}
+                      className="no-print inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                    >
+                      {copiedTicket ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          Copy Ticket
+                        </>
+                      )}
+                    </button>
                   </div>
                   <h3 className="mt-2 text-sm font-semibold text-slate-900">
                     {selectedFinding.title}

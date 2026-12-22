@@ -167,8 +167,8 @@ export function LocalIntakeModal({
           </button>
         </div>
 
-        <div className="px-6 pt-4 border-b border-slate-200 bg-slate-50/70">
-          <div className="flex items-center gap-1" role="tablist" aria-label="Audit source method">
+        <div className="px-4 sm:px-6 pt-4 border-b border-slate-200 bg-slate-50/70 overflow-x-auto">
+          <div className="flex items-center gap-1 min-w-max" role="tablist" aria-label="Audit source method">
             <button
               type="button"
               role="tab"
@@ -257,7 +257,7 @@ export function LocalIntakeModal({
                   Select a local project directory or drop files here
                 </p>
                 <p className="mt-1 text-xs text-slate-600">
-                  Scans TypeScript, JavaScript, Python, Go, SQL, YAML, Terraform, Dockerfile, and package.json. Automatically skips node_modules, .git, and binaries.
+                  Scans TypeScript, JavaScript, Python, Go, Java, Kotlin, Ruby, PHP, SQL, YAML, Terraform, Dockerfile, and package.json. Automatically skips node_modules, .git, and binaries.
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
