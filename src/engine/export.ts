@@ -756,6 +756,39 @@ ${checkEnabled('REL-013') ? `
       fi
       ;;
   esac` : ''}
+${checkEnabled('SEC-020') ? `
+  case "$FILE" in
+    *.tf|*.yaml|*.yml|*.json)
+      if grep -niE "\\bacl[[:space:]]*[:=][[:space:]]*['\\\"](public-read|public-read-write)['\\\"]|['\\\"](allUsers|allAuthenticatedUsers)['\\\"]" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_SEC SEC-020 "$FILE" "Public cloud storage bucket ACL or allUsers IAM binding"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('SEC-021') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      if grep -niE "Object\\.assign\\([^,]+,[[:space:]]*(req|request)\\.(body|query)\\b|__proto__|constructor\\.prototype" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_SEC SEC-021 "$FILE" "Potential prototype pollution from unsafe object merge"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('REL-014') ? `
+  case "$FILE" in
+    *scripts/*|*cli/*|*bin/*|*vite.config.*|*webpack.config.*) ;;
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      if grep -nE "\\bprocess\\.exit\\(" "$TMP_FILE" | grep -viE "exitCode" >/dev/null 2>&1; then
+        report_hit HIGH_REL REL-014 "$FILE" "Abrupt process.exit() inside runtime code"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('REL-015') ? `
+  case "$FILE" in
+    *.sql|*.ts|*.tsx|*.js|*.jsx|*.py|*.go|*.rb|*.php)
+      if grep -niE "\\bORDER[[:space:]]+BY[[:space:]]+(RAND|RANDOM)\\([[:space:]]*\\)" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_REL REL-015 "$FILE" "Full-table random sort via ORDER BY RAND()/RANDOM()"
+      fi
+      ;;
+  esac` : ''}
 ${customRuleBlocks}
 }
 
@@ -1170,6 +1203,18 @@ const BUILTIN_RULES = [
   { id: 'REL-013', title: 'Dynamic RegExp constructed from request input (ReDoS risk)', category: 'disruption', severity: 'high',
     exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
     match: regexLineMatcher(/\\bnew\\s+RegExp\\s*\\(\\s*(?:req\\.(?:query|body|params)|request\\.(?:query|body|params)|params\\.|ctx\\.(?:query|request\\.body))/i) },
+  { id: 'SEC-020', title: 'Public cloud storage bucket ACL or allUsers IAM binding', category: 'security', severity: 'high',
+    exts: ['.tf', '.yaml', '.yml', '.json'],
+    match: regexLineMatcher(/(?:\\bacl\\s*[:=]\\s*['"](?:public-read|public-read-write)['"]|['"](?:allUsers|allAuthenticatedUsers)['"])/i) },
+  { id: 'SEC-021', title: 'Potential prototype pollution from unsafe request object merge', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/(?:Object\\.assign\\s*\\([^,\\n]+,\\s*(?:req\\.(?:body|query)|request\\.(?:body|query))\\b|__proto__|constructor\\.prototype)/i) },
+  { id: 'REL-014', title: 'Abrupt process.exit() inside runtime application code', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\bprocess\\.exit\\s*\\(/, { excludeFilePath: /(?:^|\\/)(?:scripts\\/|cli\\/|bin\\/|vite\\.config\\.|webpack\\.config\\.)/i, excludeLine: /exitCode/i }) },
+  { id: 'REL-015', title: 'Full-table random sort via ORDER BY RAND() / RANDOM()', category: 'disruption', severity: 'high',
+    exts: ['.sql', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb', '.php'],
+    match: regexLineMatcher(/\\bORDER\\s+BY\\s+(?:RAND|RANDOM)\\s*\\(\\s*\\)/i) },
 ];
 
 function walkFiles(rootDir, currentDir = rootDir, out = []) {

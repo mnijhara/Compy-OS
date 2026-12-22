@@ -858,9 +858,80 @@ export const BUILTIN_RULES: AuditRule[] = [
       /\bnew\s+RegExp\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:query|body|params)|params\.|ctx\.(?:query|request\.body))/i
     ),
   },
+  {
+    id: 'SEC-020',
+    title: 'Public cloud storage bucket ACL or allUsers IAM binding',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-732',
+    summary:
+      'Configuring storage buckets with public-read / public-read-write ACLs or granting allUsers IAM access exposes private backups, exports, or customer files to the entire internet.',
+    blastRadius:
+      'Mass data leakage of sensitive documents, database snapshots, or user uploads discovered by automated bucket scanners.',
+    remediation:
+      'Enforce private ACLs with Block Public Access enabled and serve authorized downloads via short-lived signed URLs.',
+    safeExample: `acl = "private"\n# Serve assets via CloudFront OAC or short-lived presigned URLs`,
+    fileExtensions: ['.tf', '.yaml', '.yml', '.json'],
+    match: regexLineMatcher(
+      /(?:\bacl\s*[:=]\s*['"](?:public-read|public-read-write)['"]|['"](?:allUsers|allAuthenticatedUsers)['"])/i
+    ),
+  },
+  {
+    id: 'SEC-021',
+    title: 'Potential prototype pollution from unsafe request object merge',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-1321',
+    summary:
+      'Merging untrusted request bodies directly into objects via Object.assign() or referencing __proto__/constructor.prototype allows attackers to inject properties across all JS objects.',
+    blastRadius:
+      'Authentication bypass, privilege escalation, denial of service, or downstream remote code execution in Node.js services.',
+    remediation:
+      'Validate and explicitly pick allowlisted fields (e.g., via Zod/schema) or store untrusted key-value pairs in a Map / Object.create(null).',
+    safeExample: `const { displayName, timezone } = profileSchema.parse(req.body);\nObject.assign(profile, { displayName, timezone });`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /(?:Object\.assign\s*\([^,\n]+,\s*(?:req\.(?:body|query)|request\.(?:body|query))\b|__proto__|constructor\.prototype)/i
+    ),
+  },
+  {
+    id: 'REL-014',
+    title: 'Abrupt process.exit() inside runtime application code',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Crash Loop / Dropped Traffic',
+    summary:
+      'Calling process.exit() inside request handlers or library modules terminates the entire runtime immediately without draining in-flight HTTP requests or closing DB pools.',
+    blastRadius:
+      'Instant 502/503 spikes for unrelated users and container crash-loop storms under transient errors.',
+    remediation:
+      'Throw typed errors to be handled at the route/worker boundary and reserve controlled shutdown for SIGTERM/SIGINT handlers.',
+    safeExample: `// Signal failure to supervisor via thrown error or graceful shutdown\nserver.close(() => db.end().finally(() => process.exitCode = 1));`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\bprocess\.exit\s*\(/, {
+      excludeFilePath: /(?:^|\/)(?:scripts\/|cli\/|bin\/|vite\.config\.|webpack\.config\.)/i,
+      excludeLine: /exitCode/i,
+    }),
+  },
+  {
+    id: 'REL-015',
+    title: 'Full-table random sort via ORDER BY RAND() / RANDOM()',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Database CPU Saturation',
+    summary:
+      'Executing ORDER BY RAND() or ORDER BY RANDOM() forces the database to assign random keys and sort the entire table on every query, ignoring all indexes.',
+    blastRadius:
+      '100% database CPU spikes, slow query pileups, and cascading outage across unrelated read/write endpoints as tables grow.',
+    remediation:
+      'Sample by indexed ID range, maintain a pre-shuffled cache, or use TABLESAMPLE for approximate random selection.',
+    safeExample: `SELECT id, title FROM catalog\nWHERE id >= FLOOR(RANDOM() * (SELECT MAX(id) FROM catalog))\nLIMIT 10;`,
+    fileExtensions: ['.sql', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb', '.php'],
+    match: regexLineMatcher(/\bORDER\s+BY\s+(?:RAND|RANDOM)\s*\(\s*\)/i),
+  },
 ];
 
-export const RULE_PACK_VERSION = '2026.12.2';
+export const RULE_PACK_VERSION = '2026.12.3';
 
 const MAX_CUSTOM_PATTERN_LENGTH = 240;
 

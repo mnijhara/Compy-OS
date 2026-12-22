@@ -373,6 +373,85 @@ export function AuditWorkspace({
           </div>
         </div>
 
+        {/* Interactive Severity Distribution Bar */}
+        {report.summary.activeFindings > 0 && (
+          <div className="px-6 py-3 bg-white border-t border-slate-200/80 space-y-2">
+            <div
+              className="h-2 w-full rounded-full overflow-hidden flex bg-slate-100"
+              role="img"
+              aria-label={`Severity distribution: ${report.summary.bySeverity.critical} critical, ${report.summary.bySeverity.high} high, ${report.summary.bySeverity.medium} medium, ${report.summary.bySeverity.low} low`}
+            >
+              {(
+                [
+                  ['critical', '#DC2626'],
+                  ['high', '#EA580C'],
+                  ['medium', '#D97706'],
+                  ['low', '#2563EB'],
+                ] as const
+              ).map(([sev, color]) => {
+                const count = report.summary.bySeverity[sev];
+                if (count === 0) return null;
+                const pct = (count / report.summary.activeFindings) * 100;
+                return (
+                  <button
+                    key={sev}
+                    type="button"
+                    title={`Filter ${sev} (${count})`}
+                    aria-label={`Filter by ${sev} severity (${count})`}
+                    onClick={() =>
+                      setSeverityFilter((prev) => (prev === sev ? 'all' : sev))
+                    }
+                    style={{ width: `${pct}%`, backgroundColor: color }}
+                    className={`h-full transition-opacity hover:opacity-85 ${
+                      severityFilter !== 'all' && severityFilter !== sev ? 'opacity-30' : ''
+                    }`}
+                  />
+                );
+              })}
+            </div>
+            <div className="no-print flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+              {(
+                [
+                  ['critical', 'Critical', 'bg-[#DC2626]'],
+                  ['high', 'High', 'bg-[#EA580C]'],
+                  ['medium', 'Medium', 'bg-[#D97706]'],
+                  ['low', 'Low', 'bg-[#2563EB]'],
+                ] as const
+              ).map(([sev, label, dotClass]) => {
+                const count = report.summary.bySeverity[sev];
+                const active = severityFilter === sev;
+                return (
+                  <button
+                    key={sev}
+                    type="button"
+                    onClick={() =>
+                      setSeverityFilter((prev) => (prev === sev ? 'all' : sev))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors tabular-nums ${
+                      active
+                        ? 'bg-slate-100 text-slate-900 font-semibold ring-1 ring-slate-300'
+                        : 'hover:text-slate-900'
+                    }`}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${dotClass}`} aria-hidden="true" />
+                    <span>{label}</span>
+                    <span className="font-mono">{count}</span>
+                  </button>
+                );
+              })}
+              {severityFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSeverityFilter('all')}
+                  className="text-[#1D4ED8] hover:text-[#1E40AF] font-medium"
+                >
+                  Show all
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Executive Compliance & Release Posture Strip */}
         <div className="px-6 py-3 bg-[#F8FAFF] border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">

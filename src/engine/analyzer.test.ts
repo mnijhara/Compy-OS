@@ -292,9 +292,9 @@ test('local exporters redact secrets, retain suppression audit trails, include p
   const rolloutJson = JSON.parse(exportRolloutJson(diff, customPolicy));
   assert.equal(rolloutJson.verdict, 'block');
   assert.equal(rolloutJson.redacted, true);
-  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.2');
+  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.3');
 
-  // Hook script enforces pre-push & --pre-commit, scans git blobs, all 23 rules + customRules, and honors disabled/suppressed
+  // Hook script enforces pre-push & --pre-commit, scans git blobs, all built-in + customRules, and honors disabled/suppressed
   const script = generateLocalGateHookScript(customPolicy, [
     {
       fingerprint: 'fp_test',
@@ -679,4 +679,44 @@ test('detects SEC-017 deserialization, SEC-018 plaintext auth HTTP, SEC-019 chmo
   assert.ok(csv.startsWith('rule_id,severity,category,'));
   assert.ok(!csv.includes('98765432109876543210'), 'Findings CSV must redact secret literals');
   assert.ok(csv.includes('<REDACTED>'));
+});
+
+test('detects SEC-020 public storage ACL, SEC-021 prototype pollution, REL-014 process.exit, and REL-015 ORDER BY RAND()', () => {
+  const report = runLocalAudit(
+    [
+      {
+        path: 'infra/storage.tf',
+        content: 'resource "aws_s3_bucket_acl" "exports" {\n  acl = "public-read"\n}\n',
+      },
+      {
+        path: 'src/api/profile.ts',
+        content: [
+          'export function update(req: any, profile: any) {',
+          '  Object.assign(profile, req.body);',
+          '  if (!profile.ok) process.exit(1);',
+          '  return "SELECT * FROM items ORDER BY RAND() LIMIT 5";',
+          '}',
+        ].join('\n'),
+      },
+      {
+        path: 'scripts/migrate.ts',
+        content: 'if (process.argv.includes("--fail")) process.exit(1);\n',
+      },
+    ],
+    { projectName: 'Round 8 Rules', sourceType: 'sample' }
+  );
+
+  const ruleIds = new Set(report.findings.map((f) => f.ruleId));
+  assert.equal(ruleIds.has('SEC-020'), true, 'Expected SEC-020 public bucket ACL');
+  assert.equal(ruleIds.has('SEC-021'), true, 'Expected SEC-021 prototype pollution');
+  assert.equal(ruleIds.has('REL-014'), true, 'Expected REL-014 abrupt process.exit in runtime code');
+  assert.equal(ruleIds.has('REL-015'), true, 'Expected REL-015 ORDER BY RAND()');
+  assert.equal(report.findings.filter((f) => f.ruleId === 'REL-014').length, 1, 'scripts/ must be excluded from REL-014');
+
+  const hook = generateLocalGateHookScript(DEFAULT_POLICY);
+  const runner = generateNodeCiRunnerScript(DEFAULT_POLICY);
+  for (const id of ['SEC-020', 'SEC-021', 'REL-014', 'REL-015']) {
+    assert.ok(hook.includes(id), `Bash hook must enforce ${id}`);
+    assert.ok(runner.includes(id), `Node.js CI runner must enforce ${id}`);
+  }
 });

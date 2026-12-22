@@ -89,7 +89,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Confirm every state-changing and data-reading route enforces tenant ownership and role checks on the server rather than relying on hidden UI controls.',
     remediationGuidance:
       'Use deny-by-default authorization middleware verifying the authenticated principal owns the requested record before reading or mutating data.',
-    relatedRuleIds: ['SEC-008', 'SEC-011', 'SEC-012', 'SEC-016', 'SEC-019'],
+    relatedRuleIds: ['SEC-008', 'SEC-011', 'SEC-012', 'SEC-016', 'SEC-019', 'SEC-020'],
   },
   {
     id: 'CHK-02',
@@ -111,7 +111,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Confirm database access uses bound parameters, dynamic HTML sinks are sanitized or eliminated, and shell/dynamic code execution APIs are avoided.',
     remediationGuidance:
       'Use prepared SQL statements, framework auto-escaping (or DOMPurify allowlist sanitization), and execFile/spawn argument arrays with shell: false.',
-    relatedRuleIds: ['SEC-002', 'SEC-004', 'SEC-005', 'SEC-017'],
+    relatedRuleIds: ['SEC-002', 'SEC-004', 'SEC-005', 'SEC-017', 'SEC-021'],
   },
   {
     id: 'CHK-04',
@@ -166,7 +166,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify external HTTP calls define explicit timeouts, queries enforce pagination limits, async I/O replaces sync blocking, and retries use bounded backoff.',
     remediationGuidance:
       'Attach AbortSignal.timeout(ms) on outbound requests, cap LIMIT/take sizes, use fs/promises, and implement max retry counts with jittered backoff.',
-    relatedRuleIds: ['REL-001', 'REL-002', 'REL-005', 'REL-008', 'REL-009', 'REL-010', 'REL-011', 'REL-013'],
+    relatedRuleIds: ['REL-001', 'REL-002', 'REL-005', 'REL-008', 'REL-009', 'REL-010', 'REL-011', 'REL-013', 'REL-014', 'REL-015'],
   },
   {
     id: 'CHK-09',
