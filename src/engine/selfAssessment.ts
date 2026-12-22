@@ -75,6 +75,7 @@ X-Content-Type-Options: nosniff
 Referrer-Policy: strict-origin-when-cross-origin
 Permissions-Policy: camera=(), microphone=(), geolocation=()
 Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
 Set-Cookie: session_id=redacted_sample_value; Path=/; HttpOnly; Secure; SameSite=Lax
 Cache-Control: no-store`;
 
@@ -467,6 +468,10 @@ export function auditSecurityHeaders(rawHeaders: string): HeaderAuditResult {
   if (coop && /^same-origin/i.test(coop.trim())) {
     passedChecks.push(`Cross-Origin-Opener-Policy isolated (${coop})`);
   }
+  const corp = getFirst('cross-origin-resource-policy');
+  if (corp && /^(same-origin|same-site)$/i.test(corp.trim())) {
+    passedChecks.push(`Cross-Origin-Resource-Policy restricted (${corp})`);
+  }
 
   // 9. Set-Cookie defensive flags
   const cookies = headers['set-cookie'] ?? [];
@@ -494,6 +499,26 @@ export function auditSecurityHeaders(rawHeaders: string): HeaderAuditResult {
       passedChecks.push(`Cookie "${cookieName}" sets HttpOnly, Secure, and SameSite`);
     }
   });
+
+  // 10. Cache-Control safety on cookie-bearing (authenticated) responses
+  if (cookies.length > 0) {
+    const cacheControl = getFirst('cache-control');
+    if (!cacheControl || (!/\bno-store\b/i.test(cacheControl) && !/\bprivate\b/i.test(cacheControl))) {
+      findings.push({
+        id: 'hdr-cache-auth',
+        header: 'Cache-Control',
+        severity: cacheControl && /\bpublic\b/i.test(cacheControl) ? 'high' : 'medium',
+        status: cacheControl ? 'weak' : 'missing',
+        title: 'Authenticated response lacks Cache-Control: no-store or private',
+        observed: cacheControl ?? 'Not present (while Set-Cookie is issued)',
+        impact: 'Shared CDNs or intermediate proxies may cache sensitive responses carrying session identifiers.',
+        remediation: 'Return Cache-Control: no-store on responses that issue session cookies or contain user-specific data.',
+        recommendedHeader: 'Cache-Control: no-store',
+      });
+    } else {
+      passedChecks.push(`Cache-Control protects cookie-bearing response (${cacheControl})`);
+    }
+  }
 
   const bySeverity: Record<FindingSeverity, number> = {
     critical: 0,
@@ -618,4 +643,46 @@ export function exportSelfAssessmentMarkdown(params: {
   }
 
   return lines.join('\n');
+}
+
+export function exportSelfAssessmentJson(params: {
+  charter: ScopeCharter;
+  headerResult: HeaderAuditResult;
+  checklistState: ChecklistStateMap;
+  activeReport: AuditReport;
+}): string {
+  const { charter, headerResult, checklistState, activeReport } = params;
+  const stats = summarizeChecklist(checklistState);
+
+  return JSON.stringify(
+    {
+      tool: 'Comply OS',
+      exportedAt: new Date().toISOString(),
+      executionMode: 'local-only-zero-egress',
+      charter,
+      headerAudit: headerResult,
+      checklistSummary: stats,
+      correlatedBaseline: {
+        projectName: activeReport.projectName,
+        activeFindings: activeReport.summary.activeFindings,
+        bySeverity: activeReport.summary.bySeverity,
+      },
+      controls: SECURITY_REVIEW_CONTROLS.map((control) => {
+        const entry = checklistState[control.id];
+        const relatedFindings = getRelatedCodeFindings(control, activeReport).length;
+        return {
+          id: control.id,
+          standard: control.standard,
+          category: control.category,
+          title: control.title,
+          status: entry?.status ?? 'unreviewed',
+          notes: entry?.notes ?? '',
+          linkedCodeFindings: relatedFindings,
+          auditConflict: entry?.status === 'verified' && relatedFindings > 0,
+        };
+      }),
+    },
+    null,
+    2
+  );
 }

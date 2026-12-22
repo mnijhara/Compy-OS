@@ -1,7 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal, Upload } from 'lucide-react';
 import type { AuditPolicy, SuppressionEntry } from '../engine/types';
-import { generateLocalGateHookScript, parseAndValidatePolicyJson } from '../engine/export';
+import {
+  generateLocalGateHookScript,
+  generateNodeCiRunnerScript,
+  parseAndValidatePolicyJson,
+} from '../engine/export';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { estimateLocalStorageBytes } from '../utils/storage';
 
@@ -18,6 +22,7 @@ export function LocalPrivacyView({
   totalScansThisSession,
   onImportPolicy,
 }: LocalPrivacyViewProps) {
+  const [scriptMode, setScriptMode] = useState<'bash' | 'node'>('bash');
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedPolicy, setCopiedPolicy] = useState(false);
   const [importStatus, setImportStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
@@ -27,6 +32,13 @@ export function LocalPrivacyView({
     () => generateLocalGateHookScript(policy, suppressions),
     [policy, suppressions]
   );
+  const nodeRunnerScript = useMemo(
+    () => generateNodeCiRunnerScript(policy, suppressions),
+    [policy, suppressions]
+  );
+  const activeScript = scriptMode === 'node' ? nodeRunnerScript : hookScript;
+  const activeScriptFilename =
+    scriptMode === 'node' ? 'comply-os-scan.mjs' : 'comply-os-pre-push.sh';
   const policyJson = useMemo(() => JSON.stringify(policy, null, 2), [policy]);
   const storageKb = (estimateLocalStorageBytes() / 1024).toFixed(1);
 
@@ -120,16 +132,56 @@ export function LocalPrivacyView({
       <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.85fr)] gap-6 items-start">
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-slate-200">
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-slate-600" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-slate-900">
-                Local Git Pre-Push / CI Gate Script
-              </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-slate-600" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Local CLI &amp; CI Gate Script
+                </h2>
+              </div>
+              <div
+                className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+                role="tablist"
+                aria-label="CLI runner format"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={scriptMode === 'bash'}
+                  onClick={() => {
+                    setScriptMode('bash');
+                    setCopiedScript(false);
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                    scriptMode === 'bash'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Git Hook (.sh)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={scriptMode === 'node'}
+                  onClick={() => {
+                    setScriptMode('node');
+                    setCopiedScript(false);
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                    scriptMode === 'node'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Node.js CI (.mjs)
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => copyText(hookScript, 'script')}
+                onClick={() => copyText(activeScript, 'script')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
               >
                 {copiedScript ? (
@@ -147,22 +199,34 @@ export function LocalPrivacyView({
               <button
                 type="button"
                 onClick={() =>
-                  triggerLocalDownload('comply-os-pre-push.sh', hookScript, 'text/x-shellscript')
+                  triggerLocalDownload(
+                    activeScriptFilename,
+                    activeScript,
+                    scriptMode === 'node' ? 'text/javascript' : 'text/x-shellscript'
+                  )
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Download .sh
+                {scriptMode === 'node' ? 'Download .mjs' : 'Download .sh'}
               </button>
             </div>
           </div>
 
           <div className="p-5">
-            <p className="text-xs text-slate-600 mb-3">
-              Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> (scans committed changes being pushed) or run with <code className="text-slate-800">--pre-commit</code> for staged files. Enforces all 23 built-in rules, {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
-            </p>
-            <pre className="p-4 bg-slate-50 border border-slate-200 text-slate-800 rounded-md overflow-x-auto font-mono text-[11px] leading-relaxed">
-              <code>{hookScript}</code>
+            {scriptMode === 'bash' ? (
+              <p className="text-xs text-slate-600 mb-3">
+                Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> (scans committed changes being pushed) or run with <code className="text-slate-800">--pre-commit</code> for staged files. Enforces all 23 built-in rules, {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
+              </p>
+            ) : (
+              <p className="text-xs text-slate-600 mb-3">
+                Zero-dependency cross-platform runner for Node.js 18+ (Linux, macOS, Windows, GitHub Actions, GitLab CI, Jenkins). Run{' '}
+                <code className="text-slate-800">node comply-os-scan.mjs --dir . --format sarif --output comply-os.sarif</code>
+                . Honors exact fingerprints, suppression expiry, secret redaction, all 23 built-in rules, and {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}.
+              </p>
+            )}
+            <pre className="p-4 bg-slate-50 border border-slate-200 text-slate-800 rounded-md overflow-x-auto max-h-[540px] font-mono text-[11px] leading-relaxed">
+              <code>{activeScript}</code>
             </pre>
           </div>
         </div>

@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Lock,
+  Printer,
   ShieldCheck,
 } from 'lucide-react';
 import type { AuditReport } from '../engine/types';
@@ -16,6 +17,7 @@ import {
   SAMPLE_WEAK_HEADERS,
   SECURITY_REVIEW_CONTROLS,
   auditSecurityHeaders,
+  exportSelfAssessmentJson,
   exportSelfAssessmentMarkdown,
   getRelatedCodeFindings,
   summarizeChecklist,
@@ -100,12 +102,17 @@ export function SelfAssessmentView({
     setTimeout(() => setCopiedId(null), 1600);
   }
 
-  function handleExportReport() {
+  function validateCharterEmail(): boolean {
     if (charter.ownerEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(charter.ownerEmail.trim())) {
       setCharterError('Enter a valid owner email before exporting, or leave it blank.');
-      return;
+      return false;
     }
     setCharterError(null);
+    return true;
+  }
+
+  function handleExportReport() {
+    if (!validateCharterEmail()) return;
     const md = exportSelfAssessmentMarkdown({
       charter,
       headerResult,
@@ -114,6 +121,18 @@ export function SelfAssessmentView({
     });
     const slug = (charter.targetName || 'system').toLowerCase().replace(/[^a-z0-9]+/g, '-');
     triggerLocalDownload(`${slug}-self-assessment.md`, md, 'text/markdown');
+  }
+
+  function handleExportJson() {
+    if (!validateCharterEmail()) return;
+    const json = exportSelfAssessmentJson({
+      charter,
+      headerResult,
+      checklistState,
+      activeReport,
+    });
+    const slug = (charter.targetName || 'system').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    triggerLocalDownload(`${slug}-self-assessment.json`, json, 'application/json');
   }
 
   function handleClearHeaders() {
@@ -125,7 +144,7 @@ export function SelfAssessmentView({
     <div className="space-y-6">
       {/* Top Executive Header & Readiness KPI Strip */}
       <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-6 py-5 bg-gradient-to-r from-[#EEF2FF] via-white to-[#ECFDF5] border-b border-slate-200/80">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-6 py-5 bg-gradient-to-r from-[#EEF2FF] via-white to-[#ECFDF5] border-b border-slate-200/80">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
               <span className="font-medium text-[#4338CA]">Authorized Ethical Testing</span>
@@ -142,14 +161,32 @@ export function SelfAssessmentView({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleExportReport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Export Assessment Report
-          </button>
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              Print / PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+              Export JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportReport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Export Assessment Report
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 sm:divide-x divide-slate-200/80">
@@ -365,7 +402,7 @@ export function SelfAssessmentView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -518,7 +555,7 @@ export function SelfAssessmentView({
           </div>
 
           <div
-            className="inline-flex flex-wrap sm:flex-nowrap items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md shrink-0 self-start xl:self-auto"
+            className="no-print inline-flex flex-wrap sm:flex-nowrap items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md shrink-0 self-start xl:self-auto"
             role="group"
             aria-label="Filter self-assessment controls"
           >

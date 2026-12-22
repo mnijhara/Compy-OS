@@ -6,6 +6,7 @@ import {
   SAMPLE_WEAK_HEADERS,
   SECURITY_REVIEW_CONTROLS,
   auditSecurityHeaders,
+  exportSelfAssessmentJson,
   exportSelfAssessmentMarkdown,
   getRelatedCodeFindings,
   parseRawHeaders,
@@ -47,8 +48,24 @@ test('auditSecurityHeaders flags missing hardening headers, weak cookies, wildca
 test('auditSecurityHeaders passes hardened header configuration with zero findings', () => {
   const result = auditSecurityHeaders(SAMPLE_HARDENED_HEADERS);
   assert.equal(result.findings.length, 0);
-  assert.ok(result.passedChecks.length >= 7);
+  assert.ok(result.passedChecks.length >= 9);
   assert.ok(result.passedChecks.some((c) => c.includes('Cross-Origin-Opener-Policy')));
+  assert.ok(result.passedChecks.some((c) => c.includes('Cross-Origin-Resource-Policy')));
+  assert.ok(result.passedChecks.some((c) => c.includes('Cache-Control')));
+});
+
+test('auditSecurityHeaders flags cookie-bearing responses without no-store/private Cache-Control', () => {
+  const raw = `Strict-Transport-Security: max-age=31536000; includeSubDomains
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=()
+Cache-Control: public, max-age=3600
+Set-Cookie: sid=abc; HttpOnly; Secure; SameSite=Lax`;
+  const result = auditSecurityHeaders(raw);
+  const cacheFinding = result.findings.find((f) => f.id === 'hdr-cache-auth');
+  assert.ok(cacheFinding);
+  assert.equal(cacheFinding.severity, 'high');
 });
 
 test('auditSecurityHeaders flags HSTS missing includeSubDomains and deprecated X-XSS-Protection', () => {
@@ -83,16 +100,15 @@ test('correlates OWASP self-assessment controls with active local static audit f
   assert.ok(related.some((f) => f.ruleId === 'SEC-005'), 'Expected XSS sink rule linked to CHK-03');
 });
 
-test('summarizeChecklist and exportSelfAssessmentMarkdown produce accurate local summary', () => {
+test('summarizeChecklist and exportSelfAssessmentMarkdown/Json produce accurate local summary', () => {
   const state = {
     'CHK-01': { status: 'verified' as const, notes: 'Tenant scoping reviewed in middleware', updatedAt: new Date().toISOString() },
-    'CHK-02': { status: 'needs_fix' as const, notes: 'Rotate sample secret before release', updatedAt: new Date().toISOString() },
+    'CHK-02': { status: 'verified' as const, notes: 'Claimed verified despite open SEC-001', updatedAt: new Date().toISOString() },
     'CHK-05': { status: 'na' as const, notes: 'Managed runtime', updatedAt: new Date().toISOString() },
   };
 
   const stats = summarizeChecklist(state);
-  assert.equal(stats.verified, 1);
-  assert.equal(stats.needsFix, 1);
+  assert.equal(stats.verified, 2);
   assert.equal(stats.na, 1);
   assert.equal(stats.applicable, SECURITY_REVIEW_CONTROLS.length - 1);
   assert.equal(stats.completed, 2);
@@ -113,4 +129,17 @@ test('summarizeChecklist and exportSelfAssessmentMarkdown produce accurate local
   assert.ok(md.includes('0 outbound attack probes'));
   assert.ok(md.includes('Tenant scoping reviewed in middleware'));
   assert.ok(md.includes('hdr-cors-critical') === false && md.includes('Access-Control-Allow-Origin'));
+
+  const json = JSON.parse(
+    exportSelfAssessmentJson({
+      charter: { ...DEFAULT_SCOPE_CHARTER, authorizedConfirmed: true, ownerEmail: 'security@company.com' },
+      headerResult,
+      checklistState: state,
+      activeReport: report,
+    })
+  );
+  assert.equal(json.tool, 'Comply OS');
+  assert.equal(json.executionMode, 'local-only-zero-egress');
+  const chk02 = json.controls.find((c: { id: string }) => c.id === 'CHK-02');
+  assert.equal(chk02.auditConflict, true);
 });

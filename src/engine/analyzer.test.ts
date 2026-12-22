@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   runLocalAudit,
   applySuppressionsToReport,
@@ -15,6 +19,7 @@ import {
   exportRolloutJson,
   exportRolloutMarkdown,
   generateLocalGateHookScript,
+  generateNodeCiRunnerScript,
   parseAndValidatePolicyJson,
   parseAndValidateSuppressionsJson,
   redactSecrets,
@@ -420,4 +425,121 @@ test('expired risk acceptances reactivate findings, omit from hook script, and p
   assert.equal(parsed[0].owner, 'ciso@company.com');
   assert.equal(parsed[0].expiresAt, '2020-01-01');
   assert.throws(() => parseAndValidateSuppressionsJson('{}'));
+});
+
+test('generated Node.js CI runner executes cleanly with rule parity, fingerprint suppressions, expiry, custom rules, and redaction', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'comply-os-ci-test-'));
+  try {
+    const repoDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    for (const file of SAMPLE_WORKSPACES[0].files) {
+      const targetPath = path.join(repoDir, file.path);
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.writeFileSync(targetPath, file.content, 'utf8');
+    }
+    fs.writeFileSync(
+      path.join(repoDir, 'custom.ts'),
+      'export const apiUrl = "https://legacy-auth.internal/v1/login";\n',
+      'utf8'
+    );
+
+    const baseReport = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
+      projectName: 'Parity Check',
+      sourceType: 'sample',
+    });
+    const sec001 = baseReport.findings.find((f) => f.ruleId === 'SEC-001');
+    const rel002 = baseReport.findings.find((f) => f.ruleId === 'REL-002');
+    assert.ok(sec001 && rel002);
+
+    const policy = {
+      ...DEFAULT_POLICY,
+      customRules: [
+        {
+          id: 'ORG-555',
+          title: 'Block legacy auth v1',
+          category: 'security' as const,
+          severity: 'high' as const,
+          pattern: 'legacy-auth\\.internal/v1',
+          fileExtensions: ['.ts'],
+          remediation: 'Use v2.',
+        },
+      ],
+    };
+
+    const suppressions = [
+      {
+        fingerprint: rel002.fingerprint,
+        ruleId: rel002.ruleId,
+        filePath: rel002.filePath,
+        reason: 'Waived by platform team for startup-only module',
+        owner: 'platform@company.com',
+        expiresAt: '2099-12-31',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        fingerprint: sec001.fingerprint,
+        ruleId: sec001.ruleId,
+        filePath: sec001.filePath,
+        reason: 'Expired waiver should reactivate automatically',
+        owner: 'ciso@company.com',
+        expiresAt: '2020-01-01',
+        createdAt: '2019-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const scriptPath = path.join(tmpDir, 'comply-os-scan.mjs');
+    const supPath = path.join(tmpDir, 'suppressions.json');
+    fs.writeFileSync(scriptPath, generateNodeCiRunnerScript(policy, suppressions), 'utf8');
+    fs.writeFileSync(supPath, JSON.stringify({ suppressions }, null, 2), 'utf8');
+
+    // Syntax check generated script
+    execFileSync(process.execPath, ['--check', scriptPath]);
+
+    // Execute JSON scan with external suppressions (includes expired SEC-001 waiver)
+    const run = spawnSync(
+      process.execPath,
+      [scriptPath, '--dir', repoDir, '--suppressions', supPath, '--format', 'json'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(run.status, 1, 'Expected exit code 1 when blocking findings exist');
+    assert.ok(!run.stdout.includes('49f8a21c90e2b7d41a8c3f11'), 'Raw secret must be redacted in CI JSON output');
+
+    const json = JSON.parse(run.stdout);
+    assert.equal(json.blocked, true);
+    assert.equal(json.redacted, true);
+    const rulesFound = new Set(json.findings.map((f: { ruleId: string }) => f.ruleId));
+    assert.equal(rulesFound.has('SEC-001'), true);
+    assert.equal(rulesFound.has('SEC-002'), true);
+    assert.equal(rulesFound.has('REL-003'), true);
+    assert.equal(rulesFound.has('ORG-555'), true);
+
+    const relHit = json.findings.find((f: { ruleId: string; fingerprint: string }) => f.fingerprint === rel002.fingerprint);
+    assert.equal(relHit?.suppressed, true, 'Active future-dated suppression must suppress matching fingerprint');
+
+    const secHit = json.findings.find((f: { ruleId: string; fingerprint: string }) => f.fingerprint === sec001.fingerprint);
+    assert.equal(secHit?.suppressed, false, 'Expired suppression must reactivate in CI runner');
+    assert.equal(secHit?.suppressionExpired, true);
+
+    // Execute SARIF scan
+    const sarifOut = path.join(tmpDir, 'report.sarif');
+    const sarifRun = spawnSync(
+      process.execPath,
+      [scriptPath, '--dir', repoDir, '--format', 'sarif', '--output', sarifOut],
+      { encoding: 'utf8' }
+    );
+    assert.equal(sarifRun.status, 1);
+    const sarif = JSON.parse(fs.readFileSync(sarifOut, 'utf8'));
+    assert.equal(sarif.version, '2.1.0');
+    assert.equal(sarif.runs[0].properties.redacted, true);
+
+    // Clean directory exits 0
+    const cleanDir = path.join(tmpDir, 'clean');
+    fs.mkdirSync(cleanDir, { recursive: true });
+    fs.writeFileSync(path.join(cleanDir, 'ok.ts'), 'export const sum = (a: number, b: number) => a + b;\n', 'utf8');
+    const cleanRun = spawnSync(process.execPath, [scriptPath, '--dir', cleanDir], { encoding: 'utf8' });
+    assert.equal(cleanRun.status, 0, 'Expected exit code 0 on clean directory');
+    assert.ok(cleanRun.stdout.includes('PASS'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

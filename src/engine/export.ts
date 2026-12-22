@@ -764,3 +764,448 @@ fi
 echo "[Comply OS] Local $MODE checks passed ($SCANNED_COUNT committed/staged file(s) scanned)."
 `;
 }
+
+export function generateNodeCiRunnerScript(
+  policy: AuditPolicy,
+  suppressions: SuppressionEntry[] = []
+): string {
+  const embeddedPolicy = JSON.stringify(policy, null, 2);
+  const embeddedSuppressions = JSON.stringify(
+    suppressions.filter((s) => !isSuppressionExpired(s)),
+    null,
+    2
+  );
+
+  return `#!/usr/bin/env node
+/**
+ * Comply OS Zero-Dependency Local CI / CLI Scanner (comply-os-scan.mjs)
+ * Rulepack: 2026.12 (23 built-in rules + policy.customRules)
+ * Works cross-platform on Linux, macOS, and Windows (Node.js 18+). Zero network calls.
+ *
+ * Usage:
+ *   node comply-os-scan.mjs --dir .
+ *   node comply-os-scan.mjs --dir ./src --format sarif --output comply-os.sarif
+ *   node comply-os-scan.mjs --policy comply-os.policy.json --suppressions comply-os-suppressions.json
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+const DEFAULT_POLICY = ${embeddedPolicy};
+
+const DEFAULT_SUPPRESSIONS = ${embeddedSuppressions};
+
+const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'coverage']);
+const IGNORED_FILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
+const BINARY_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.zip', '.gz', '.tar', '.woff', '.woff2', '.ttf', '.mp4', '.webm', '.mp3', '.exe', '.dll', '.so'];
+const HASH_COMMENT_EXTS = ['.py', '.sh', '.yaml', '.yml', '.tf', '.conf', '.env'];
+
+function parseArgs(argv) {
+  const args = { dir: '.', policy: null, suppressions: null, format: 'text', output: null, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--dir' && argv[i + 1]) args.dir = argv[++i];
+    else if (a === '--policy' && argv[i + 1]) args.policy = argv[++i];
+    else if (a === '--suppressions' && argv[i + 1]) args.suppressions = argv[++i];
+    else if (a === '--format' && argv[i + 1]) args.format = argv[++i].toLowerCase();
+    else if (a === '--output' && argv[i + 1]) args.output = argv[++i];
+    else if (a === '--help' || a === '-h') args.help = true;
+  }
+  return args;
+}
+
+function shouldSkipPath(relPath) {
+  const norm = relPath.replace(/\\\\/g, '/').toLowerCase();
+  const segs = norm.split('/').filter(Boolean);
+  if (segs.length === 0) return false;
+  const dirs = norm.endsWith('/') ? segs : segs.slice(0, -1);
+  if (dirs.some((d) => IGNORED_DIRS.has(d))) return true;
+  if (!norm.endsWith('/')) {
+    const base = segs[segs.length - 1];
+    if (IGNORED_FILES.has(base)) return true;
+    if (BINARY_EXTS.some((ext) => base.endsWith(ext))) return true;
+  }
+  return false;
+}
+
+function getExt(filePath) {
+  const base = filePath.split('/').pop() ?? filePath;
+  const dot = base.lastIndexOf('.');
+  return dot >= 0 ? base.slice(dot).toLowerCase() : '';
+}
+
+function isHashCommentFile(filePath) {
+  const lower = filePath.toLowerCase();
+  return HASH_COMMENT_EXTS.some((ext) => lower.endsWith(ext));
+}
+
+function redactSecrets(input) {
+  if (!input) return input;
+  return input
+    .replace(/((?:api[_-]?key|secret[_-]?key|jwt[_-]?secret|client[_-]?secret|auth[_-]?token|db[_-]?password|private[_-]?key|stripe_api_key)\\s*[:=]\\s*['"\`])([^'"\`]{8,})(['"\`])/gi, '$1<REDACTED>$3')
+    .replace(/\\b((?:AKIA|ASIA)[0-9A-Z]{4})[0-9A-Z]{12}\\b/g, '$1<REDACTED>')
+    .replace(/\\b(gh[pousr]_|github_pat_|(?:sk|rk)_live_|pay_sandbox_|npm_|xox[baprs]-|AIza)[A-Za-z0-9_\\-.]{8,}\\b/gi, '$1<REDACTED>')
+    .replace(/\\bSG\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b/g, 'SG.<REDACTED>')
+    .replace(/-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g, '<REDACTED PRIVATE KEY>');
+}
+
+function computeFingerprint(ruleId, filePath, snippet, detail) {
+  const normPath = filePath.replace(/\\\\/g, '/').replace(/^\\.\\//, '');
+  const normSnip = snippet.replace(/\\s+/g, ' ').trim().slice(0, 120);
+  const normDet = detail ? detail.replace(/\\s+/g, ' ').trim().slice(0, 80) : '';
+  const input = \`\${ruleId}::\${normPath}::\${normSnip}::\${normDet}\`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return \`fp_\${(hash >>> 0).toString(16).padStart(8, '0')}\`;
+}
+
+function isSuppressionExpired(entry, nowMs = Date.now()) {
+  if (!entry?.expiresAt) return false;
+  const dateStr = /^\\d{4}-\\d{2}-\\d{2}$/.test(entry.expiresAt) ? \`\${entry.expiresAt}T23:59:59.999Z\` : entry.expiresAt;
+  const parsed = Date.parse(dateStr);
+  return !Number.isNaN(parsed) && parsed < nowMs;
+}
+
+function regexLineMatcher(pattern, opts = {}) {
+  return (file, lines) => {
+    if (opts.excludeFilePath && opts.excludeFilePath.test(file.path)) return [];
+    if (opts.excludeFile && opts.excludeFile.test(file.content)) return [];
+    if (opts.requireFileContent && !opts.requireFileContent.test(file.content)) return [];
+    const results = [];
+    const hashComments = isHashCommentFile(file.path);
+    let inBlock = false;
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+      if (!hashComments) {
+        if (inBlock) {
+          if (trimmed.includes('*/')) inBlock = false;
+          continue;
+        }
+        if (trimmed.startsWith('/*')) {
+          if (!trimmed.includes('*/')) inBlock = true;
+          continue;
+        }
+        if (trimmed.startsWith('//') || trimmed.startsWith('* ')) continue;
+      } else if (trimmed.startsWith('#')) {
+        continue;
+      }
+      if (opts.excludeLine && opts.excludeLine.test(rawLine)) continue;
+      const flags = pattern.flags.includes('g') ? pattern.flags : \`\${pattern.flags}g\`;
+      const m = new RegExp(pattern.source, flags).exec(rawLine);
+      if (m) results.push({ line: i + 1, column: (m.index ?? 0) + 1, snippet: trimmed.slice(0, 180) });
+    }
+    return results;
+  };
+}
+
+const BUILTIN_RULES = [
+  { id: 'SEC-001', title: 'Hardcoded secret or credential literal', category: 'security', severity: 'critical',
+    match: regexLineMatcher(/(?:(?:api[_-]?key|secret[_-]?key|jwt[_-]?secret|client[_-]?secret|auth[_-]?token|db[_-]?password|private[_-]?key)\\s*[:=]\\s*['"\`][A-Za-z0-9_\\-/.+=]{12,}['"\`]|(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[0-9A-Za-z-]{10,}|npm_[A-Za-z0-9]{20,}|SG\\.[A-Za-z0-9_-]{16,}\\.[A-Za-z0-9_-]{16,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)/i, { excludeLine: /(?:MY_|YOUR_|EXAMPLE|PLACEHOLDER|CHANGEME|process\\.env|import\\.meta\\.env|\\$\\{)/i }) },
+  { id: 'SEC-002', title: 'SQL query built with string interpolation', category: 'security', severity: 'critical',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java', '.rb', '.php'],
+    match: regexLineMatcher(/(?:query|execute|raw)\\s*\\(\\s*(?:\`[^\`]*\\b(?:SELECT|INSERT|UPDATE|DELETE)\\b[^\`]*\\$\\{|['"][^'"]*\\b(?:SELECT|INSERT|UPDATE|DELETE)\\b[^'"]*['"]\\s*\\+)/i) },
+  { id: 'SEC-003', title: 'TLS certificate validation disabled', category: 'security', severity: 'critical',
+    match: regexLineMatcher(/(?:rejectUnauthorized\\s*:\\s*false|NODE_TLS_REJECT_UNAUTHORIZED\\s*=\\s*['"]?0['"]?|verify\\s*=\\s*False|InsecureSkipVerify\\s*:\\s*true)/) },
+  { id: 'SEC-004', title: 'Dynamic code execution or shell command injection', category: 'security', severity: 'critical',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py'],
+    match: regexLineMatcher(/(?:\\beval\\s*\\(|new\\s+Function\\s*\\(|(?:exec|execSync)\\s*\\(\\s*(?:\`[^\`]*\\$\\{|['"][^'"]*['"]\\s*\\+)|subprocess\\.(?:run|Popen)\\([^)]*shell\\s*=\\s*True)/) },
+  { id: 'SEC-005', title: 'Unsafe HTML injection sink (XSS risk)', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.html', '.vue', '.svelte'],
+    match: (_f, lines) => {
+      const out = [];
+      const re = /(?:dangerouslySetInnerHTML\\s*=\\s*\\{\\{\\s*__html\\s*:|\\.innerHTML\\s*=|\\bdocument\\.write\\s*\\()/;
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('//') || t.startsWith('*')) continue;
+        const m = re.exec(lines[i]);
+        if (m && !/DOMPurify\\.sanitize|sanitizeHtml/i.test(lines.slice(Math.max(0, i - 6), i + 1).join('\\n'))) {
+          out.push({ line: i + 1, column: (m.index ?? 0) + 1, snippet: t.slice(0, 180) });
+        }
+      }
+      return out;
+    } },
+  { id: 'SEC-006', title: 'Overly permissive CORS policy', category: 'security', severity: 'high',
+    match: regexLineMatcher(/(?:Access-Control-Allow-Origin['"]?\\s*[:=,]\\s*['"]\\*['"]|origin\\s*:\\s*(?:true|['"]\\*['"]))/, { excludeLine: /ALLOWED_ORIGINS/i, requireFileContent: /(?:Access-Control-Allow-Origin|\\bcors\\b|credentials\\s*:)/i }) },
+  { id: 'SEC-007', title: 'Weak cryptographic hash or non-cryptographic token generator', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go'],
+    match: regexLineMatcher(/(?:createHash\\s*\\(\\s*['"](?:md5|sha1)['"]\\s*\\)|hashlib\\.(?:md5|sha1)\\s*\\(|(?:token|secret|session|nonce|otp|resetCode)\\s*[:=].*Math\\.random\\s*\\()/i) },
+  { id: 'SEC-008', title: 'Unrestricted network exposure (0.0.0.0/0)', category: 'security', severity: 'high',
+    exts: ['.tf', '.yaml', '.yml', '.json', '.conf'],
+    match: regexLineMatcher(/(?:0\\.0\\.0\\.0\\/0|::\\/0)/, { excludeLine: /(?:egress|outbound|route_table|default_route|gateway)/i }) },
+  { id: 'SEC-009', title: 'Container running as privileged root user or remote pipe-to-shell', category: 'security', severity: 'high',
+    namePatterns: [/Dockerfile/i, /\\.ya?ml$/i, /\\.sh$/i],
+    match: (file, lines) => {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        if (l.trim().startsWith('#')) continue;
+        if (/curl\\s+[^|\\n]*\\|\\s*(?:ba)?sh\\b|wget\\s+[^|\\n]*\\|\\s*(?:ba)?sh\\b/i.test(l)) {
+          out.push({ line: i + 1, column: 1, snippet: l.trim().slice(0, 180), detail: 'Unverified remote script piped directly into shell.' });
+        }
+        if (/^\\s*USER\\s+root\\b/i.test(l) || /privileged\\s*:\\s*true/i.test(l)) {
+          out.push({ line: i + 1, column: 1, snippet: l.trim().slice(0, 180), detail: 'Workload explicitly requests root or privileged execution.' });
+        }
+      }
+      if (/Dockerfile/i.test(file.path) && !/^\\s*USER\\s+(?!root\\b)\\S+/im.test(file.content)) {
+        const idx = lines.findIndex((l) => /^\\s*FROM\\s+/i.test(l));
+        out.push({ line: idx >= 0 ? idx + 1 : 1, column: 1, snippet: (lines[idx >= 0 ? idx : 0] ?? 'Dockerfile').trim(), detail: 'Dockerfile does not switch to a non-root USER before runtime.' });
+      }
+      return out;
+    } },
+  { id: 'SEC-010', title: 'Unpinned dependency version or floating container tag', category: 'security', severity: 'medium',
+    namePatterns: [/package\\.json$/i, /Dockerfile/i, /\\.ya?ml$/i],
+    match: regexLineMatcher(/(?:"[^"]+"\\s*:\\s*"(?:\\*|latest)"|^\\s*FROM\\s+\\S+:latest\\b|image:\\s*\\S+:latest\\b)/i) },
+  { id: 'SEC-011', title: 'Potential SSRF via unvalidated request URL', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\b(?:fetch|axios\\.(?:get|post|put|delete|request))\\s*\\(\\s*(?:req\\.(?:query|body|params)|request\\.(?:query|body|params)|params\\.|ctx\\.(?:query|request\\.body))/i) },
+  { id: 'SEC-012', title: 'Potential path traversal with user-controlled input', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\b(?:readFile|readFileSync|createReadStream|sendFile|writeFile|writeFileSync)\\s*\\([^)\\n]*(?:req\\.(?:query|body|params)|request\\.(?:query|body|params))/i) },
+  { id: 'SEC-013', title: 'Cookie set with insecure client-side or plaintext options', category: 'security', severity: 'medium',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: (_f, lines) => {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('//') || t.startsWith('*')) continue;
+        if (/\\bres\\.cookie\\s*\\(/.test(lines[i]) && /httpOnly\\s*:\\s*false|secure\\s*:\\s*false/i.test(lines.slice(i, Math.min(lines.length, i + 7)).join('\\n'))) {
+          out.push({ line: i + 1, column: Math.max(1, lines[i].indexOf('res.cookie') + 1), snippet: t.slice(0, 180), detail: 'Cookie explicitly disables httpOnly or secure protection.' });
+        }
+      }
+      return out;
+    } },
+  { id: 'REL-001', title: 'Outbound HTTP call without explicit timeout', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: (_f, lines) => {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('//') || t.startsWith('*')) continue;
+        if (/\\b(?:fetch|axios\\.(?:get|post|put|delete|request))\\s*\\(/.test(lines[i]) && !/(?:signal|timeout|AbortController|AbortSignal)/i.test(lines.slice(i, Math.min(lines.length, i + 7)).join('\\n'))) {
+          out.push({ line: i + 1, column: Math.max(1, lines[i].search(/\\b(?:fetch|axios)/) + 1), snippet: t.slice(0, 180), detail: 'No timeout or AbortSignal found within call options.' });
+        }
+      }
+      return out;
+    } },
+  { id: 'REL-002', title: 'Blocking synchronous I/O inside runtime service path', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.js', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\b(?:readFileSync|writeFileSync|appendFileSync|readdirSync|execSync|spawnSync)\\s*\\(/, { excludeFilePath: /(?:^|\\/)(?:vite\\.config\\.|webpack\\.config\\.|rollup\\.config\\.|scripts\\/)/i }) },
+  { id: 'REL-003', title: 'Single-replica deployment or missing health/readiness probes', category: 'disruption', severity: 'critical',
+    exts: ['.yaml', '.yml'],
+    match: (file, lines) => {
+      const out = [];
+      const isDep = /kind:\\s*Deployment\\b/i.test(file.content);
+      for (let i = 0; i < lines.length; i++) {
+        if (/^\\s*replicas:\\s*1\\b/.test(lines[i])) out.push({ line: i + 1, column: 1, snippet: lines[i].trim(), detail: 'Single replica creates a single point of failure during rollouts or host failures.' });
+      }
+      if (isDep) {
+        const idx = lines.findIndex((l) => /containers:/i.test(l));
+        const snip = (lines[idx >= 0 ? idx : 0] ?? 'containers:').trim();
+        if (!/readinessProbe:/i.test(file.content)) out.push({ line: idx >= 0 ? idx + 1 : 1, column: 1, snippet: snip, detail: 'Deployment lacks a readinessProbe; traffic can route to unready pods during rollout.' });
+        if (!/limits:/i.test(file.content)) out.push({ line: idx >= 0 ? idx + 1 : 1, column: 1, snippet: snip, detail: 'Container omits memory/CPU resource limits, risking noisy-neighbor node OOM crashes.' });
+      }
+      return out;
+    } },
+  { id: 'REL-004', title: 'Destructive database migration without safe expand-contract guard', category: 'disruption', severity: 'critical',
+    exts: ['.sql', '.ts', '.js', '.py'],
+    match: regexLineMatcher(/\\b(?:DROP\\s+TABLE|TRUNCATE\\s+TABLE|ALTER\\s+TABLE\\s+\\S+\\s+DROP\\s+COLUMN)\\b/i) },
+  { id: 'REL-005', title: 'Unbounded database query or missing pagination limit', category: 'disruption', severity: 'medium',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.sql', '.py'],
+    match: (_f, lines) => {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('//') || t.startsWith('*') || t.startsWith('#') || t.startsWith('--')) continue;
+        if (/\\bSELECT\\s+\\*\\s+FROM\\b/i.test(lines[i])) {
+          if (!/\\bLIMIT\\b/i.test(lines.slice(i, Math.min(lines.length, i + 4)).join(' '))) out.push({ line: i + 1, column: 1, snippet: t.slice(0, 180), detail: 'SELECT * query has no LIMIT clause.' });
+        } else if (/\\.findMany\\s*\\(\\s*(?:\\{\\s*\\}|\\s*)\\)/.test(lines[i])) {
+          out.push({ line: i + 1, column: 1, snippet: t.slice(0, 180), detail: 'Unbounded findMany() without pagination take limit.' });
+        }
+      }
+      return out;
+    } },
+  { id: 'REL-006', title: 'Swallowed exception in empty catch block', category: 'disruption', severity: 'medium',
+    exts: ['.ts', '.tsx', '.js', '.jsx'],
+    match: regexLineMatcher(/catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*\\}/) },
+  { id: 'REL-007', title: 'Hardcoded single-region cloud endpoint or raw IP address', category: 'disruption', severity: 'medium',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.json', '.yaml', '.yml', '.env', '.conf'],
+    match: regexLineMatcher(/(?:https?:\\/\\/(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?|https?:\\/\\/[a-z0-9.-]*\\.(?:us-east-1|eu-west-1|eastus|westus2)\\.(?:amazonaws\\.com|azurewebsites\\.net|database\\.windows\\.net))/i, { excludeLine: /(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|localhost|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.)/i }) },
+  { id: 'REL-008', title: 'Infinite retry loop without backoff or circuit breaker cap', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go'],
+    match: (_f, lines) => {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('//') || t.startsWith('*') || t.startsWith('#')) continue;
+        if (/while\\s*\\(\\s*(?:true|1)\\s*\\)/.test(lines[i])) {
+          const w = lines.slice(i, Math.min(lines.length, i + 10)).join('\\n');
+          if (/(?:fetch|axios|retry|request|connect|query)/i.test(w) && !/(?:maxRetries|maxAttempts|backoff|circuit)/i.test(w)) {
+            out.push({ line: i + 1, column: 1, snippet: t.slice(0, 180), detail: 'Unbounded while(true) retry loop without retry cap or exponential backoff.' });
+          }
+        }
+      }
+      return out;
+    } },
+  { id: 'REL-009', title: 'Unbounded Promise.all fan-out over dynamic array', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: (_f, lines) => {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('//') || t.startsWith('*')) continue;
+        if (/Promise\\.all\\s*\\(\\s*[\\w.]+\\.map\\s*\\(/.test(lines[i])) {
+          const w = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 6)).join('\\n');
+          if (/(?:fetch|axios|query|execute|sendMail|publish)/i.test(w) && !/(?:pLimit|limit\\(|chunk|batch|slice\\()/i.test(w)) {
+            out.push({ line: i + 1, column: Math.max(1, lines[i].indexOf('Promise.all') + 1), snippet: t.slice(0, 180), detail: 'Unbounded parallel fan-out of network or database calls without concurrency cap.' });
+          }
+        }
+      }
+      return out;
+    } },
+  { id: 'REL-010', title: 'Destructive global cache flush command in runtime code', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb'],
+    match: regexLineMatcher(/\\b(?:flushall|flushdb)\\s*\\(\\s*\\)/i) },
+];
+
+function walkFiles(rootDir, currentDir = rootDir, out = []) {
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    const abs = path.join(currentDir, entry.name);
+    const rel = path.relative(rootDir, abs).replace(/\\\\/g, '/');
+    if (entry.isDirectory()) {
+      if (!IGNORED_DIRS.has(entry.name.toLowerCase())) walkFiles(rootDir, abs, out);
+    } else if (entry.isFile() && !shouldSkipPath(rel)) {
+      const stat = fs.statSync(abs);
+      if (stat.size > 1_000_000) continue;
+      const content = fs.readFileSync(abs, 'utf8');
+      if (content.includes('\\0')) continue;
+      out.push({ path: rel, content });
+    }
+  }
+  return out;
+}
+
+const args = parseArgs(process.argv.slice(2));
+if (args.help) {
+  console.log('Usage: node comply-os-scan.mjs [--dir .] [--policy policy.json] [--suppressions suppressions.json] [--format text|json|sarif|markdown] [--output file]');
+  process.exit(0);
+}
+
+const policy = args.policy ? { ...DEFAULT_POLICY, ...JSON.parse(fs.readFileSync(args.policy, 'utf8')) } : DEFAULT_POLICY;
+const rawSup = args.suppressions ? JSON.parse(fs.readFileSync(args.suppressions, 'utf8')) : DEFAULT_SUPPRESSIONS;
+const suppList = Array.isArray(rawSup) ? rawSup : (Array.isArray(rawSup?.suppressions) ? rawSup.suppressions : []);
+const suppByFp = new Map(suppList.map((s) => [s.fingerprint, s]));
+
+const customCompiled = (policy.customRules ?? []).flatMap((def) => {
+  if (!def?.id || !def?.pattern || def.pattern.length > 240) return [];
+  try {
+    const re = new RegExp(def.pattern, def.caseInsensitive === false ? 'g' : 'gi');
+    const exts = Array.isArray(def.fileExtensions) && def.fileExtensions.length > 0
+      ? def.fileExtensions.map((e) => (e.startsWith('.') ? e.toLowerCase() : \`.\${e.toLowerCase()}\`))
+      : undefined;
+    return [{ id: def.id, title: def.title || def.id, category: def.category || 'security', severity: def.severity || 'medium', exts, match: regexLineMatcher(re) }];
+  } catch { return []; }
+});
+
+const disabled = new Set(policy.disabledRuleIds ?? []);
+const rules = [...BUILTIN_RULES, ...customCompiled].filter((r) => !disabled.has(r.id));
+const files = walkFiles(path.resolve(args.dir));
+
+const findings = [];
+for (const file of files) {
+  const lines = file.content.split(/\\r?\\n/);
+  const ext = getExt(file.path);
+  for (const rule of rules) {
+    if (rule.exts || rule.namePatterns) {
+      const okExt = rule.exts ? rule.exts.includes(ext) : false;
+      const okName = rule.namePatterns ? rule.namePatterns.some((re) => re.test(file.path)) : false;
+      if (!okExt && !okName) continue;
+    }
+    for (const hit of rule.match(file, lines)) {
+      const fp = computeFingerprint(rule.id, file.path, hit.snippet, hit.detail);
+      const sup = suppByFp.get(fp);
+      const expired = sup ? isSuppressionExpired(sup) : false;
+      const suppressed = Boolean(sup && !expired);
+      findings.push({
+        ruleId: rule.id, title: rule.title, category: rule.category, severity: rule.severity,
+        filePath: file.path, line: hit.line, column: hit.column, snippet: redactSecrets(hit.snippet),
+        detail: hit.detail, fingerprint: fp, suppressed,
+        suppressionReason: suppressed ? sup.reason : undefined,
+        suppressionOwner: sup?.owner, suppressionExpiresAt: sup?.expiresAt, suppressionExpired: expired,
+      });
+    }
+  }
+}
+
+const active = findings.filter((f) => !f.suppressed);
+const crit = active.filter((f) => f.severity === 'critical').length;
+const highSec = active.filter((f) => f.severity === 'high' && f.category === 'security').length;
+const highRel = active.filter((f) => f.severity === 'high' && f.category === 'disruption').length;
+const highTotal = highSec + highRel;
+const rollbackHits = active.filter((f) => f.ruleId === 'REL-004').length;
+
+const reasons = [];
+if (policy.requireRollbackGuard && rollbackHits > 0) reasons.push(\`Rollback guard rejected \${rollbackHits} destructive migration(s) (REL-004).\`);
+if (policy.blockOnNewCritical && crit > 0) reasons.push(\`\${crit} critical finding(s) detected.\`);
+if (crit > policy.maxTotalCritical) reasons.push(\`Critical findings (\${crit}) exceed policy ceiling (\${policy.maxTotalCritical}).\`);
+if (policy.blockOnNewHighSecurity && highSec > 0) reasons.push(\`\${highSec} high-severity security risk(s) detected.\`);
+if (policy.blockOnNewHighDisruption && highRel > 0) reasons.push(\`\${highRel} high-severity disruption hazard(s) detected.\`);
+const blocked = reasons.length > 0;
+
+let rendered = '';
+if (args.format === 'json') {
+  rendered = JSON.stringify({ tool: 'Comply OS', rulePackVersion: '2026.12', redacted: true, filesScanned: files.length, blocked, reasons, summary: { active: active.length, suppressed: findings.length - active.length, critical: crit, high: highTotal }, findings }, null, 2);
+} else if (args.format === 'sarif') {
+  rendered = JSON.stringify({
+    version: '2.1.0',
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    runs: [{
+      tool: { driver: { name: 'Comply OS', version: '1.0.0', rules: Array.from(new Map(findings.map((f) => [f.ruleId, f])).values()).map((f) => ({ id: f.ruleId, shortDescription: { text: f.title } })) } },
+      properties: { redacted: true, rulePackVersion: '2026.12' },
+      results: findings.map((f) => ({
+        ruleId: f.ruleId,
+        level: f.severity === 'critical' || f.severity === 'high' ? 'error' : f.severity === 'medium' ? 'warning' : 'note',
+        message: { text: \`\${f.title}\${f.detail ? \`: \${f.detail}\` : ''}\` },
+        locations: [{ physicalLocation: { artifactLocation: { uri: f.filePath }, region: { startLine: f.line, startColumn: f.column, snippet: { text: f.snippet } } } }],
+        fingerprints: { complyOsFingerprint: f.fingerprint },
+        ...(f.suppressed ? { suppressions: [{ kind: 'inSource', status: 'accepted', justification: f.suppressionReason }] } : {}),
+      })),
+    }],
+  }, null, 2);
+} else if (args.format === 'markdown') {
+  rendered = [
+    \`# Comply OS CI Scan Report\`,
+    \`- **Files Scanned:** \${files.length}\`,
+    \`- **Active Findings:** \${active.length} (Critical: \${crit}, High: \${highTotal})\`,
+    \`- **Verdict:** \${blocked ? 'BLOCK' : highTotal > policy.maxTotalHigh ? 'WARN' : 'PASS'}\`,
+    '',
+    ...active.map((f) => \`- **[\${f.severity.toUpperCase()}] \${f.ruleId}** \\\`\${f.filePath}:\${f.line}\\\` — \${f.title}\`),
+  ].join('\\n');
+} else {
+  const lines = [\`[Comply OS] Scanned \${files.length} file(s) with \${rules.length} active rule(s).\`];
+  for (const f of findings) {
+    if (f.suppressed) lines.push(\`SKIP [\${f.ruleId}] \${f.filePath}:\${f.line} (suppressed: \${f.suppressionReason})\`);
+    else lines.push(\`[\${f.severity.toUpperCase()}] [\${f.ruleId}] \${f.filePath}:\${f.line} — \${f.title}\${f.suppressionExpired ? ' [EXPIRED WAIVER]' : ''}\`);
+  }
+  if (blocked) {
+    for (const r of reasons) lines.push(\`[Comply OS] BLOCKED: \${r}\`);
+  } else if (highTotal > policy.maxTotalHigh) {
+    lines.push(\`[Comply OS] ADVISORY: High findings (\${highTotal}) exceed advisory threshold (\${policy.maxTotalHigh}).\`);
+  } else {
+    lines.push(\`[Comply OS] PASS: \${active.length} active finding(s), \${findings.length - active.length} suppressed.\`);
+  }
+  rendered = lines.join('\\n');
+}
+
+if (args.output) {
+  fs.writeFileSync(args.output, rendered + '\\n', 'utf8');
+  console.log(\`[Comply OS] Wrote \${args.format} report to \${args.output}\`);
+} else {
+  console.log(rendered);
+}
+process.exit(blocked ? 1 : 0);
+`;
+}
+

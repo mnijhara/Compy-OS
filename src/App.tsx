@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { SAMPLE_WORKSPACES } from './data/samples';
-import { applySuppressionsToReport, runLocalAudit } from './engine/analyzer';
+import { applySuppressionsToReport, isSuppressionExpired, runLocalAudit } from './engine/analyzer';
 import type { ChecklistStateMap, ScopeCharter } from './engine/selfAssessment';
 import type {
   AuditFinding,
@@ -261,6 +261,30 @@ export default function App() {
     setActiveReport((prev) => applySuppressionsToReport(prev, nextSuppressions));
   }
 
+  function handleUpdateSuppression(
+    fingerprint: string,
+    patch: { reason: string; owner?: string; expiresAt?: string }
+  ) {
+    const nextSuppressions = suppressions.map((s) =>
+      s.fingerprint === fingerprint
+        ? {
+            ...s,
+            reason: patch.reason.trim(),
+            owner: patch.owner?.trim() || undefined,
+            expiresAt: patch.expiresAt?.trim() || undefined,
+          }
+        : s
+    );
+    setSuppressions(nextSuppressions);
+    setActiveReport((prev) => applySuppressionsToReport(prev, nextSuppressions));
+  }
+
+  function handleClearExpiredSuppressions() {
+    const nextSuppressions = suppressions.filter((s) => !isSuppressionExpired(s));
+    setSuppressions(nextSuppressions);
+    setActiveReport((prev) => applySuppressionsToReport(prev, nextSuppressions));
+  }
+
   function handleRecordRollout(diff: RolloutDiffResult) {
     const record: HistoryRecord = {
       id: `hist_${diff.id}`,
@@ -356,11 +380,14 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#DCE6F5] bg-[#ECFDF5]/60 text-[11px] text-slate-600 space-y-1">
+        <div className="p-4 border-t border-[#DCE6F5] bg-[#ECFDF5]/60 text-[11px] text-slate-600 space-y-1.5">
           <div className="font-semibold text-[#0F766E]">On-Device Audit Mode</div>
           <p className="leading-relaxed">
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
+          <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
+            v1.0.0 · Rulepack 2026.12
+          </div>
         </div>
       </aside>
 
@@ -502,6 +529,8 @@ export default function App() {
               suppressions={suppressions}
               onChangePolicy={handlePolicyChange}
               onRestoreSuppression={handleRestoreFinding}
+              onUpdateSuppression={handleUpdateSuppression}
+              onClearExpiredSuppressions={handleClearExpiredSuppressions}
               onImportSuppressions={handleImportSuppressions}
             />
           )}
