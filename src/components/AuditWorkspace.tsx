@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type {
   AuditFinding,
+  AuditPolicy,
   AuditReport,
   FindingCategory,
   FindingSeverity,
@@ -22,6 +23,7 @@ import { CategoryText, SeverityText } from './SeverityLabel';
 
 interface AuditWorkspaceProps {
   report: AuditReport;
+  policy?: AuditPolicy;
   skippedInfo?: { count: number; files: SkippedFileInfo[] } | null;
   onDismissSkippedInfo?: () => void;
   onOpenIntake: () => void;
@@ -31,6 +33,7 @@ interface AuditWorkspaceProps {
 
 export function AuditWorkspace({
   report,
+  policy,
   skippedInfo,
   onDismissSkippedInfo,
   onOpenIntake,
@@ -88,7 +91,17 @@ export function AuditWorkspace({
 
       if (e.key === '/') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        e.stopPropagation();
+        const el = searchInputRef.current;
+        if (el) {
+          el.focus();
+          const prev = el.value;
+          requestAnimationFrame(() => {
+            if (el.value === `${prev}/`) {
+              setSearchQuery(prev);
+            }
+          });
+        }
       } else if ((e.key === 'j' || e.key === 'k') && filteredFindings.length > 0) {
         e.preventDefault();
         const curIdx = filteredFindings.findIndex((f) => f.id === selectedFinding?.id);
@@ -101,8 +114,8 @@ export function AuditWorkspace({
         setSuppressError(null);
       }
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [filteredFindings, selectedFinding]);
 
   function handleCopyFix(code: string) {
@@ -115,8 +128,10 @@ export function AuditWorkspace({
     e.preventDefault();
     if (!selectedFinding) return;
     const trimmed = suppressReason.trim();
-    if (trimmed.length < 4) {
-      setSuppressError('Provide a brief audit rationale (at least 4 characters).');
+    if (trimmed.length < 15) {
+      setSuppressError(
+        'Provide an audit-grade rationale (at least 15 characters, e.g. ticket ID, compensating control, and owner).'
+      );
       return;
     }
     onSuppressFinding(selectedFinding, trimmed);
@@ -193,7 +208,7 @@ export function AuditWorkspace({
               onClick={() =>
                 triggerLocalDownload(
                   `${slug}-audit.md`,
-                  exportAuditMarkdown(report),
+                  exportAuditMarkdown(report, policy),
                   'text/markdown'
                 )
               }
@@ -207,7 +222,7 @@ export function AuditWorkspace({
               onClick={() =>
                 triggerLocalDownload(
                   `${slug}-audit.json`,
-                  exportAuditJson(report),
+                  exportAuditJson(report, policy),
                   'application/json'
                 )
               }
@@ -221,7 +236,7 @@ export function AuditWorkspace({
               onClick={() =>
                 triggerLocalDownload(
                   `${slug}-audit.sarif.json`,
-                  exportAuditSarif(report),
+                  exportAuditSarif(report, policy),
                   'application/json'
                 )
               }
@@ -334,12 +349,16 @@ export function AuditWorkspace({
                 className={
                   report.summary.bySeverity.critical > 0
                     ? 'text-[#DC2626] font-semibold'
-                    : 'text-[#16A34A] font-semibold'
+                    : report.summary.bySeverity.high > 0
+                      ? 'text-[#C2410C] font-semibold'
+                      : 'text-[#16A34A] font-semibold'
                 }
               >
                 {report.summary.bySeverity.critical > 0
                   ? 'Remediation Required'
-                  : 'Ready for Sign-off'}
+                  : report.summary.bySeverity.high > 0
+                    ? 'Review Required'
+                    : 'Ready for Sign-off'}
               </strong>
             </span>
           </div>
@@ -721,7 +740,7 @@ export function AuditWorkspace({
                             setSuppressReason(e.target.value);
                             setSuppressError(null);
                           }}
-                          placeholder="e.g. Internal test fixture rotated weekly"
+                          placeholder="e.g. Ticket SEC-412 — mitigated by WAF rule, owner @alice"
                           className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
                         />
                         {suppressError && (

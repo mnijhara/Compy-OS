@@ -637,7 +637,7 @@ export function PolicyRulesView({
               </div>
             </div>
 
-            {customError && (
+            {customError && customError !== livePatternPreview.message && (
               <p role="alert" className="text-[#DC2626]">
                 {customError}
               </p>

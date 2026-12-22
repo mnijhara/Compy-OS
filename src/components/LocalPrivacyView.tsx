@@ -159,7 +159,7 @@ export function LocalPrivacyView({
 
           <div className="p-5">
             <p className="text-xs text-slate-600 mb-3">
-              Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> or your self-hosted build runner to enforce your current Comply OS thresholds, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
+              Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> (scans committed changes being pushed) or run with <code className="text-slate-800">--pre-commit</code> for staged files. Enforces all 23 built-in rules, {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
             </p>
             <pre className="p-4 bg-slate-50 border border-slate-200 text-slate-800 rounded-md overflow-x-auto font-mono text-[11px] leading-relaxed">
               <code>{hookScript}</code>

@@ -642,6 +642,20 @@ export function SelfAssessmentView({
                         </div>
                       </div>
 
+                      {entry.status === 'verified' && related.length > 0 && (
+                        <div
+                          role="alert"
+                          className="p-3 bg-red-50 border border-red-200 rounded-lg text-[#991B1B] flex items-start gap-2"
+                        >
+                          <AlertTriangle className="h-4 w-4 text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            <strong>Audit Conflict:</strong> This control is marked <strong>Verified</strong> while{' '}
+                            <strong>{related.length} active linked {related.length === 1 ? 'finding remains' : 'findings remain'}</strong>{' '}
+                            open in {activeReport.projectName}. Resolve or document a formal risk acceptance before sign-off.
+                          </span>
+                        </div>
+                      )}
+
                       {related.length > 0 && (
                         <div className="p-3.5 bg-[#FFF7ED] border border-[#FED7AA] rounded-lg space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -664,6 +678,11 @@ export function SelfAssessmentView({
                               </li>
                             ))}
                           </ul>
+                          {related.length > 4 && (
+                            <p className="text-[11px] text-[#9A3412] font-medium">
+                              + {related.length - 4} more linked finding{related.length - 4 === 1 ? '' : 's'} — open Audit Workspace to review all.
+                            </p>
+                          )}
                         </div>
                       )}
 

@@ -63,7 +63,11 @@ function computeBaselineVerdict(report: AuditReport, policy: AuditPolicy): GateV
   if (report.summary.bySeverity.critical > policy.maxTotalCritical) {
     return 'block';
   }
-  if (report.summary.bySeverity.high > policy.maxTotalHigh) {
+  if (
+    report.summary.bySeverity.high > policy.maxTotalHigh ||
+    (report.summary.bySeverity.high > 0 &&
+      (policy.blockOnNewHighSecurity || policy.blockOnNewHighDisruption))
+  ) {
     return 'warn';
   }
   return 'pass';
@@ -448,6 +452,7 @@ export default function App() {
           {activeNav === 'workspace' && (
             <AuditWorkspace
               report={activeReport}
+              policy={policy}
               skippedInfo={lastSkippedInfo}
               onDismissSkippedInfo={() => setLastSkippedInfo(null)}
               onOpenIntake={() => setIntakeOpen(true)}

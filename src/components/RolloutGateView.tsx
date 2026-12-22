@@ -21,7 +21,7 @@ import type {
 } from '../engine/types';
 import { runLocalAudit } from '../engine/analyzer';
 import { evaluateFeatureRollout } from '../engine/diff';
-import { exportRolloutMarkdown } from '../engine/export';
+import { exportRolloutJson, exportRolloutMarkdown } from '../engine/export';
 import { SAMPLE_ROLLOUT_PAIRS } from '../data/samples';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText, VerdictText } from './SeverityLabel';
@@ -377,6 +377,20 @@ export function RolloutGateView({
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               {savedToast ? 'Saved to History' : 'Log Gate Decision'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerLocalDownload(
+                  'rollout-gate-verdict.json',
+                  exportRolloutJson(diffResult, policy),
+                  'application/json'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5 text-[#4338CA]" aria-hidden="true" />
+              Export JSON
             </button>
             <button
               type="button"

@@ -7,9 +7,11 @@ import {
   exportAuditJson,
   exportAuditMarkdown,
   exportAuditSarif,
+  exportRolloutJson,
   exportRolloutMarkdown,
   generateLocalGateHookScript,
   parseAndValidatePolicyJson,
+  redactSecrets,
 } from './export';
 import { SAMPLE_ROLLOUT_PAIRS, SAMPLE_WORKSPACES } from '../data/samples';
 
@@ -198,20 +200,73 @@ test('SEC-001 detects modern provider token prefixes', () => {
   assert.equal(report.findings.filter((f) => f.ruleId === 'SEC-001').length, 3);
 });
 
-test('local exporters generate valid Markdown, SARIF 2.1.0, policy-aware shell gate script, and validate policy JSON', () => {
-  const report = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
+test('local exporters redact secrets, retain suppression audit trails, include policy provenance, and generate full pre-push hook', () => {
+  const baseReport = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
     projectName: 'Export Check',
     sourceType: 'sample',
   });
-  const md = exportAuditMarkdown(report);
+  const secTarget = baseReport.findings.find((f) => f.ruleId === 'SEC-001');
+  assert.ok(secTarget);
+  const report = applySuppressionsToReport(baseReport, [
+    {
+      fingerprint: secTarget.fingerprint,
+      ruleId: secTarget.ruleId,
+      filePath: secTarget.filePath,
+      reason: 'Ticket SEC-101 — rotated sandbox credential approved by CISO',
+      createdAt: new Date().toISOString(),
+    },
+  ]);
+
+  const customPolicy = {
+    ...DEFAULT_POLICY,
+    disabledRuleIds: ['REL-001'],
+    maxTotalCritical: 2,
+    customRules: [
+      {
+        id: 'ORG-900',
+        title: 'Block legacy endpoint',
+        category: 'security' as const,
+        severity: 'high' as const,
+        pattern: 'legacy\\.internal',
+        fileExtensions: ['.ts'],
+        remediation: 'Use v2 endpoint.',
+      },
+    ],
+  };
+
+  // Markdown masks secret literal on active findings and documents suppression rationale + policy snapshot
+  const activeMd = exportAuditMarkdown(baseReport, customPolicy);
+  assert.ok(activeMd.includes('<REDACTED>'), 'Active Markdown report must redact secret literals');
+  assert.ok(!activeMd.includes('49f8a21c90e2b7d41a8c3f11'));
+
+  const md = exportAuditMarkdown(report, customPolicy);
   assert.ok(md.includes('Comply OS Audit Report: Export Check'));
   assert.ok(md.includes('0 bytes'));
+  assert.ok(md.includes('Suppressed Findings (Risk Acceptances)'));
+  assert.ok(md.includes('Ticket SEC-101'));
+  assert.ok(!md.includes('49f8a21c90e2b7d41a8c3f11'), 'Raw secret must be redacted in Markdown');
 
-  const sarif = JSON.parse(exportAuditSarif(report));
+  // SARIF includes all results with standard suppressions[] and redacted snippet
+  const sarif = JSON.parse(exportAuditSarif(report, customPolicy));
   assert.equal(sarif.version, '2.1.0');
   assert.equal(sarif.runs[0].tool.driver.name, 'Comply OS');
-  assert.equal(sarif.runs[0].results.length, report.summary.activeFindings);
+  assert.equal(sarif.runs[0].results.length, report.findings.length);
+  assert.equal(sarif.runs[0].properties.redacted, true);
+  assert.equal(sarif.runs[0].properties.policySnapshot.customRuleCount, 1);
+  const sarifSuppressed = sarif.runs[0].results.find((r: { ruleId: string }) => r.ruleId === 'SEC-001');
+  assert.equal(sarifSuppressed.suppressions[0].status, 'accepted');
+  assert.ok(!sarifSuppressed.locations[0].physicalLocation.region.snippet.text.includes('49f8a21c90e2b7d41a8c3f11'));
 
+  // JSON export redacts secrets and records policySnapshot
+  const jsonExport = JSON.parse(exportAuditJson(report, customPolicy));
+  assert.equal(jsonExport.tool, 'Comply OS');
+  assert.equal(jsonExport.redacted, true);
+  assert.equal(jsonExport.policySnapshot.maxTotalCritical, 2);
+  assert.equal(jsonExport.findings.length, report.findings.length);
+  assert.equal(jsonExport.findings[0].contextBefore, undefined);
+  assert.ok(!JSON.stringify(jsonExport).includes('49f8a21c90e2b7d41a8c3f11'));
+
+  // Rollout exports redact secrets and produce valid JSON + Markdown
   const pair = SAMPLE_ROLLOUT_PAIRS[0];
   const diff = evaluateFeatureRollout(
     runLocalAudit(pair.baselineFiles, { projectName: 'B', sourceType: 'sample' }),
@@ -219,12 +274,12 @@ test('local exporters generate valid Markdown, SARIF 2.1.0, policy-aware shell g
   );
   const rolloutMd = exportRolloutMarkdown(diff);
   assert.ok(rolloutMd.includes('BLOCK ROLLOUT'));
+  const rolloutJson = JSON.parse(exportRolloutJson(diff, customPolicy));
+  assert.equal(rolloutJson.verdict, 'block');
+  assert.equal(rolloutJson.redacted, true);
+  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12');
 
-  const customPolicy = {
-    ...DEFAULT_POLICY,
-    disabledRuleIds: ['REL-001'],
-    maxTotalCritical: 2,
-  };
+  // Hook script enforces pre-push & --pre-commit, scans git blobs, all 23 rules + customRules, and honors disabled/suppressed
   const script = generateLocalGateHookScript(customPolicy, [
     {
       fingerprint: 'fp_test',
@@ -235,21 +290,25 @@ test('local exporters generate valid Markdown, SARIF 2.1.0, policy-aware shell g
     },
   ]);
   assert.ok(script.includes('#!/usr/bin/env bash'));
-  assert.ok(script.includes('Comply OS'));
+  assert.ok(script.includes('MODE="pre-push"'));
+  assert.ok(script.includes('--pre-commit'));
+  assert.ok(script.includes('git show "$GIT_SPEC"'));
   assert.ok(script.includes('git diff --cached --name-only -z'));
   assert.ok(script.includes('SEC-003:src/dev/tls.ts'));
+  assert.ok(script.includes('SEC-011'));
+  assert.ok(script.includes('REL-010'));
+  assert.ok(script.includes('ORG-900'));
+  assert.ok(script.includes('is_disabled "$rule_id"'));
   assert.ok(!script.includes('report_hit HIGH_REL REL-001'));
+
+  // Direct redactSecrets smoke test
+  assert.ok(!redactSecrets(`const k = '${'sk_live'}_9999999999999999';`).includes('9999999999999999'));
 
   const parsed = parseAndValidatePolicyJson(JSON.stringify(customPolicy));
   assert.deepEqual(parsed.disabledRuleIds, ['REL-001']);
   assert.equal(parsed.maxTotalCritical, 2);
   assert.throws(() => parseAndValidatePolicyJson('[]'));
   assert.throws(() => parseAndValidatePolicyJson('not json'));
-
-  const jsonExport = JSON.parse(exportAuditJson(report));
-  assert.equal(jsonExport.tool, 'Comply OS');
-  assert.equal(jsonExport.findings.length, report.findings.length);
-  assert.equal(jsonExport.findings[0].contextBefore, undefined);
 });
 
 test('detects SEC-011 SSRF, SEC-012 path traversal, SEC-013 insecure cookie, REL-009 unbounded Promise.all, and REL-010 cache flush', () => {
