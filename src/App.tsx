@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { SAMPLE_WORKSPACES } from './data/samples';
 import { applySuppressionsToReport, isSuppressionExpired, runLocalAudit } from './engine/analyzer';
-import type { ChecklistStateMap, ScopeCharter } from './engine/selfAssessment';
+import { DEFAULT_POLICY, RULE_PACK_VERSION } from './engine/rules';
+import {
+  DEFAULT_SCOPE_CHARTER,
+  SAMPLE_WEAK_HEADERS,
+  type ChecklistStateMap,
+  type ScopeCharter,
+} from './engine/selfAssessment';
 import type {
   AuditFinding,
   AuditPolicy,
@@ -285,6 +291,23 @@ export default function App() {
     setActiveReport((prev) => applySuppressionsToReport(prev, nextSuppressions));
   }
 
+  function handleWipeAllData() {
+    setPolicy(DEFAULT_POLICY);
+    setSuppressions([]);
+    setHistory([]);
+    setCharter(DEFAULT_SCOPE_CHARTER);
+    setRawHeaders(SAMPLE_WEAK_HEADERS);
+    setChecklistState({});
+    setActiveReport(
+      runLocalAudit(rawBaselineSource.files, {
+        projectName: rawBaselineSource.projectName,
+        sourceType: rawBaselineSource.sourceType,
+        policy: DEFAULT_POLICY,
+        suppressions: [],
+      })
+    );
+  }
+
   function handleRecordRollout(diff: RolloutDiffResult) {
     const record: HistoryRecord = {
       id: `hist_${diff.id}`,
@@ -386,7 +409,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.0.0 · Rulepack 2026.12
+            v1.1.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>
@@ -551,6 +574,7 @@ export default function App() {
               suppressions={suppressions}
               totalScansThisSession={sessionScanCount}
               onImportPolicy={handlePolicyChange}
+              onWipeAllData={handleWipeAllData}
             />
           )}
         </main>

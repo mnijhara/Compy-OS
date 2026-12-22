@@ -1,4 +1,5 @@
 import { isSuppressionExpired } from './analyzer';
+import { BUILTIN_RULES, RULE_PACK_VERSION } from './rules';
 import type {
   AuditPolicy,
   AuditReport,
@@ -26,7 +27,7 @@ export function redactSecrets(input: string): string {
 function buildPolicySnapshot(policy?: AuditPolicy) {
   if (!policy) return undefined;
   return {
-    rulePackVersion: '2026.12',
+    rulePackVersion: RULE_PACK_VERSION,
     disabledRuleIds: policy.disabledRuleIds,
     customRuleCount: policy.customRules?.length ?? 0,
     blockOnNewCritical: policy.blockOnNewCritical,
@@ -683,10 +684,50 @@ ${checkEnabled('REL-010') ? `
       fi
       ;;
   esac` : ''}
+${checkEnabled('SEC-014') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      if grep -niE "process\\.env\\.[A-Z0-9_]*(SECRET|JWT|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY|SIGNING_KEY)[A-Z0-9_]*[[:space:]]*(\\|\\||\\?\\?)[[:space:]]*['\\\"][^'\\\"]{4,}['\\\"]" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit CRITICAL SEC-014 "$FILE" "Hardcoded fallback secret when env var is unset"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('SEC-015') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      if grep -niE "(console|logger)\\.(log|info|warn|error|debug)\\([^;]*\\b(password|passwd|apiKey|api_key|jwtSecret|privateKey|clientSecret|authToken|authorization)\\b" "$TMP_FILE" | grep -viE "redacted|masked|length|missing|required|invalid|must be|not set" >/dev/null 2>&1; then
+        report_hit HIGH_SEC SEC-015 "$FILE" "Potential credential or secret logged"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('SEC-016') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      if grep -niE "res\\.redirect\\([[:space:]]*([0-9]{3}[[:space:]]*,[[:space:]]*)?(req|request)\\.(query|body|params)" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_SEC SEC-016 "$FILE" "Potential open redirect from request input"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('REL-011') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.rb)
+      if grep -niE "(redis|cache|client)\\.keys\\([[:space:]]*['\\\"][^'\\\"]*\\*[^'\\\"]*['\\\"]" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_REL REL-011 "$FILE" "Blocking Redis KEYS * command in runtime path"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('REL-012') ? `
+  case "$FILE" in
+    *.sql)
+      if grep -niE "\\bCREATE[[:space:]]+(UNIQUE[[:space:]]+)?INDEX\\b" "$TMP_FILE" | grep -viE "CONCURRENTLY" >/dev/null 2>&1; then
+        report_hit ADVISORY REL-012 "$FILE" "CREATE INDEX without CONCURRENTLY locks writes"
+      fi
+      ;;
+  esac` : ''}
 ${customRuleBlocks}
 }
 
-echo "[Comply OS] Running local $MODE gate against 23 built-in + ${(policy.customRules ?? []).length} custom rule(s)..."
+echo "[Comply OS] Running local $MODE gate against ${BUILTIN_RULES.length} built-in + ${(policy.customRules ?? []).length} custom rule(s)..."
 
 if [ "$MODE" = "pre-commit" ]; then
   while IFS= read -r -d '' FILE; do
@@ -780,7 +821,7 @@ export function generateNodeCiRunnerScript(
   return `#!/usr/bin/env node
 /**
  * Comply OS Zero-Dependency Local CI / CLI Scanner (comply-os-scan.mjs)
- * Rulepack: 2026.12 (23 built-in rules + policy.customRules)
+ * Rulepack: ${RULE_PACK_VERSION} (${BUILTIN_RULES.length} built-in rules + policy.customRules)
  * Works cross-platform on Linux, macOS, and Windows (Node.js 18+). Zero network calls.
  *
  * Usage:
@@ -1069,6 +1110,21 @@ const BUILTIN_RULES = [
   { id: 'REL-010', title: 'Destructive global cache flush command in runtime code', category: 'disruption', severity: 'high',
     exts: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb'],
     match: regexLineMatcher(/\\b(?:flushall|flushdb)\\s*\\(\\s*\\)/i) },
+  { id: 'SEC-014', title: 'Hardcoded fallback secret when environment variable is unset', category: 'security', severity: 'critical',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/process\\.env\\.[A-Z0-9_]*(?:SECRET|JWT|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY|SIGNING_KEY)[A-Z0-9_]*\\s*(?:\\|\\||\\?\\?)\\s*['"\`][^'"\`]{4,}['"\`]/i) },
+  { id: 'SEC-015', title: 'Potential credential or secret logged to stdout/telemetry', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\b(?:console\\.(?:log|info|warn|error|debug)|logger\\.(?:log|info|warn|error|debug))\\s*\\([^;\\n]*\\b(?:password|passwd|apiKey|api_key|jwtSecret|privateKey|clientSecret|authToken|authorization)\\b/i, { excludeLine: /(?:redacted|masked|\\[REDACTED\\]|length|missing|required|invalid|must be|not set)/i }) },
+  { id: 'SEC-016', title: 'Potential open redirect from unvalidated request input', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\bres\\.redirect\\s*\\(\\s*(?:\\d{3}\\s*,\\s*)?(?:req\\.(?:query|body|params)|request\\.(?:query|body|params))/i) },
+  { id: 'REL-011', title: 'Blocking Redis KEYS * command in runtime path', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rb'],
+    match: regexLineMatcher(/\\b(?:redis|cache|client)\\s*\\.\\s*keys\\s*\\(\\s*['"\`][^'"\`]*\\*[^'"\`]*['"\`]/i) },
+  { id: 'REL-012', title: 'Blocking CREATE INDEX without CONCURRENTLY in SQL migration', category: 'disruption', severity: 'medium',
+    exts: ['.sql'],
+    match: regexLineMatcher(/\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?!CONCURRENTLY\\b)/i, { excludeLine: /CONCURRENTLY/i }) },
 ];
 
 function walkFiles(rootDir, currentDir = rootDir, out = []) {
@@ -1157,14 +1213,14 @@ const blocked = reasons.length > 0;
 
 let rendered = '';
 if (args.format === 'json') {
-  rendered = JSON.stringify({ tool: 'Comply OS', rulePackVersion: '2026.12', redacted: true, filesScanned: files.length, blocked, reasons, summary: { active: active.length, suppressed: findings.length - active.length, critical: crit, high: highTotal }, findings }, null, 2);
+  rendered = JSON.stringify({ tool: 'Comply OS', rulePackVersion: '${RULE_PACK_VERSION}', redacted: true, filesScanned: files.length, blocked, reasons, summary: { active: active.length, suppressed: findings.length - active.length, critical: crit, high: highTotal }, findings }, null, 2);
 } else if (args.format === 'sarif') {
   rendered = JSON.stringify({
     version: '2.1.0',
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     runs: [{
       tool: { driver: { name: 'Comply OS', version: '1.0.0', rules: Array.from(new Map(findings.map((f) => [f.ruleId, f])).values()).map((f) => ({ id: f.ruleId, shortDescription: { text: f.title } })) } },
-      properties: { redacted: true, rulePackVersion: '2026.12' },
+      properties: { redacted: true, rulePackVersion: '${RULE_PACK_VERSION}' },
       results: findings.map((f) => ({
         ruleId: f.ruleId,
         level: f.severity === 'critical' || f.severity === 'high' ? 'error' : f.severity === 'medium' ? 'warning' : 'note',

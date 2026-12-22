@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal, Upload } from 'lucide-react';
+import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal, Trash2, Upload } from 'lucide-react';
+import { BUILTIN_RULES } from '../engine/rules';
 import type { AuditPolicy, SuppressionEntry } from '../engine/types';
 import {
   generateGitHubActionsYaml,
@@ -9,13 +10,18 @@ import {
   parseAndValidatePolicyJson,
 } from '../engine/export';
 import { triggerLocalDownload } from '../utils/localFileReader';
-import { estimateLocalStorageBytes } from '../utils/storage';
+import {
+  clearAllLocalData,
+  estimateLocalStorageBytes,
+  exportAllLocalDataJson,
+} from '../utils/storage';
 
 interface LocalPrivacyViewProps {
   policy: AuditPolicy;
   suppressions: SuppressionEntry[];
   totalScansThisSession: number;
   onImportPolicy: (next: AuditPolicy) => void;
+  onWipeAllData?: () => void;
 }
 
 type RunnerMode = 'bash' | 'node' | 'github' | 'gitlab';
@@ -25,10 +31,12 @@ export function LocalPrivacyView({
   suppressions,
   totalScansThisSession,
   onImportPolicy,
+  onWipeAllData,
 }: LocalPrivacyViewProps) {
   const [scriptMode, setScriptMode] = useState<RunnerMode>('bash');
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedPolicy, setCopiedPolicy] = useState(false);
+  const [confirmWipe, setConfirmWipe] = useState(false);
   const [importStatus, setImportStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const policyFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -143,6 +151,53 @@ export function LocalPrivacyView({
             <p className="mt-1 text-xs text-slate-600">
               Policy thresholds, finding suppressions, and audit history live strictly inside local browser storage on this device.
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerLocalDownload(
+                    'comply-os-local-backup.json',
+                    exportAllLocalDataJson(),
+                    'application/json'
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              >
+                <Download className="h-3 w-3 text-[#1D4ED8]" aria-hidden="true" />
+                Backup Data
+              </button>
+              {confirmWipe ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearAllLocalData();
+                      setConfirmWipe(false);
+                      onWipeAllData?.();
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-md whitespace-nowrap"
+                  >
+                    Confirm Wipe
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmWipe(false)}
+                    className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmWipe(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#DC2626] bg-red-50 hover:bg-red-100 border border-red-200 rounded-md whitespace-nowrap"
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  Wipe Device Data
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="p-6">
@@ -238,13 +293,13 @@ export function LocalPrivacyView({
           <div className="p-5">
             {scriptMode === 'bash' ? (
               <p className="text-xs text-slate-600 mb-3">
-                Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> (scans committed changes being pushed) or run with <code className="text-slate-800">--pre-commit</code> for staged files. Enforces all 23 built-in rules, {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
+                Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> (scans committed changes being pushed) or run with <code className="text-slate-800">--pre-commit</code> for staged files. Enforces all {BUILTIN_RULES.length} built-in rules, {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
               </p>
             ) : scriptMode === 'node' ? (
               <p className="text-xs text-slate-600 mb-3">
                 Zero-dependency cross-platform runner for Node.js 18+ (Linux, macOS, Windows, GitHub Actions, GitLab CI, Jenkins). Run{' '}
                 <code className="text-slate-800">node comply-os-scan.mjs --dir . --format sarif --output comply-os.sarif</code>
-                . Honors exact fingerprints, suppression expiry, secret redaction, all 23 built-in rules, and {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}.
+                . Honors exact fingerprints, suppression expiry, secret redaction, all {BUILTIN_RULES.length} built-in rules, and {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}.
               </p>
             ) : scriptMode === 'github' ? (
               <p className="text-xs text-slate-600 mb-3">

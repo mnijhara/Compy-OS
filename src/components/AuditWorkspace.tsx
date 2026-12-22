@@ -18,7 +18,7 @@ import type {
   FindingSeverity,
   SkippedFileInfo,
 } from '../engine/types';
-import { exportAuditJson, exportAuditMarkdown, exportAuditSarif } from '../engine/export';
+import { exportAuditJson, exportAuditMarkdown, exportAuditSarif, redactSecrets } from '../engine/export';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText } from './SeverityLabel';
 
@@ -62,6 +62,7 @@ export function AuditWorkspace({
   const [suppressError, setSuppressError] = useState<string | null>(null);
   const [showSuppressForm, setShowSuppressForm] = useState(false);
   const [copiedFix, setCopiedFix] = useState(false);
+  const [copiedTicket, setCopiedTicket] = useState(false);
   const [showSkippedDetails, setShowSkippedDetails] = useState(false);
 
   const filteredFindings = useMemo(() => {
@@ -146,6 +147,21 @@ export function AuditWorkspace({
     navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedFix(true);
     setTimeout(() => setCopiedFix(false), 1800);
+  }
+
+  function handleCopyTicket(finding: AuditFinding) {
+    const ticket = [
+      `### [${finding.severity.toUpperCase()}] ${finding.ruleId} — ${finding.title}`,
+      `- **Category:** ${finding.category === 'security' ? 'Security / Breach Risk' : 'Service Disruption'}`,
+      `- **Location:** \`${finding.filePath}:${finding.line}:${finding.column}\``,
+      `- **Reference:** ${finding.cweOrPattern}`,
+      `- **Code (redacted):** \`${redactSecrets(finding.snippet)}\``,
+      `- **Blast Radius:** ${finding.blastRadius}`,
+      `- **Remediation:** ${finding.remediation}`,
+    ].join('\n');
+    navigator.clipboard?.writeText(ticket).catch(() => {});
+    setCopiedTicket(true);
+    setTimeout(() => setCopiedTicket(false), 1800);
   }
 
   function handleSuppressSubmit(e: React.FormEvent) {
@@ -625,6 +641,23 @@ export function AuditWorkspace({
                       {selectedFinding.ruleId} · {selectedFinding.cweOrPattern}
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyTicket(selectedFinding)}
+                    className="no-print inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                  >
+                    {copiedTicket ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Copy Ticket
+                      </>
+                    )}
+                  </button>
                 </div>
                 <h2 className="mt-2 text-base font-semibold text-slate-900">
                   {selectedFinding.title}

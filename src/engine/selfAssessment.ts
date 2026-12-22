@@ -89,7 +89,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Confirm every state-changing and data-reading route enforces tenant ownership and role checks on the server rather than relying on hidden UI controls.',
     remediationGuidance:
       'Use deny-by-default authorization middleware verifying the authenticated principal owns the requested record before reading or mutating data.',
-    relatedRuleIds: ['SEC-008', 'SEC-011', 'SEC-012'],
+    relatedRuleIds: ['SEC-008', 'SEC-011', 'SEC-012', 'SEC-016'],
   },
   {
     id: 'CHK-02',
@@ -100,7 +100,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify outbound service calls validate certificates strictly, secrets come from runtime vaults, and passwords/tokens use modern cryptographic primitives.',
     remediationGuidance:
       'Enforce rejectUnauthorized: true, load keys from environment/secrets managers, use Argon2id/scrypt/bcrypt for passwords, and CSPRNG tokens.',
-    relatedRuleIds: ['SEC-001', 'SEC-003', 'SEC-007'],
+    relatedRuleIds: ['SEC-001', 'SEC-003', 'SEC-007', 'SEC-014'],
   },
   {
     id: 'CHK-03',
@@ -144,7 +144,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify session cookies set HttpOnly, Secure, and SameSite attributes, enforce idle/absolute expiration, and invalidate tokens on sign-out or password reset.',
     remediationGuidance:
       'Set HttpOnly, Secure, and SameSite=Lax/Strict on session cookies and rotate session identifiers upon authentication state changes.',
-    relatedRuleIds: ['SEC-007', 'SEC-013'],
+    relatedRuleIds: ['SEC-007', 'SEC-013', 'SEC-014'],
   },
   {
     id: 'CHK-07',
@@ -155,7 +155,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Confirm failures are never silently dropped in empty catch blocks and security-relevant events (auth changes, denials, webhook failures) emit structured logs.',
     remediationGuidance:
       'Emit structured error context without logging credentials or PII, and route failed asynchronous jobs to retry/dead-letter queues.',
-    relatedRuleIds: ['REL-006'],
+    relatedRuleIds: ['REL-006', 'SEC-015'],
   },
   {
     id: 'CHK-08',
@@ -166,7 +166,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify external HTTP calls define explicit timeouts, queries enforce pagination limits, async I/O replaces sync blocking, and retries use bounded backoff.',
     remediationGuidance:
       'Attach AbortSignal.timeout(ms) on outbound requests, cap LIMIT/take sizes, use fs/promises, and implement max retry counts with jittered backoff.',
-    relatedRuleIds: ['REL-001', 'REL-002', 'REL-005', 'REL-008', 'REL-009', 'REL-010'],
+    relatedRuleIds: ['REL-001', 'REL-002', 'REL-005', 'REL-008', 'REL-009', 'REL-010', 'REL-011'],
   },
   {
     id: 'CHK-09',
@@ -188,7 +188,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify every feature rollout avoids destructive schema drops during live traffic and maintains a tested rollback procedure.',
     remediationGuidance:
       'Adopt expand-and-contract migrations: deprecate reads/writes in release N and remove unused columns only in release N+1.',
-    relatedRuleIds: ['REL-004'],
+    relatedRuleIds: ['REL-004', 'REL-012'],
   },
 ];
 

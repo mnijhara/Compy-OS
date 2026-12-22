@@ -291,7 +291,7 @@ test('local exporters redact secrets, retain suppression audit trails, include p
   const rolloutJson = JSON.parse(exportRolloutJson(diff, customPolicy));
   assert.equal(rolloutJson.verdict, 'block');
   assert.equal(rolloutJson.redacted, true);
-  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12');
+  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.1');
 
   // Hook script enforces pre-push & --pre-commit, scans git blobs, all 23 rules + customRules, and honors disabled/suppressed
   const script = generateLocalGateHookScript(customPolicy, [
@@ -581,4 +581,50 @@ test('CI workflow YAML generators and formula-safe History CSV exporter work cle
   assert.ok(lines[0].startsWith('id,kind,title,'));
   assert.ok(lines[1].includes('"\'=SUM(A1:A2)"'), 'Formula prefix must be neutralized in CSV export');
   assert.ok(lines[1].includes('"Quoted ""text"", here"'), 'Embedded quotes must be RFC 4180 escaped');
+});
+
+test('detects SEC-014 fallback secret, SEC-015 secret logging, SEC-016 open redirect, REL-011 Redis KEYS *, and REL-012 blocking CREATE INDEX', () => {
+  const report = runLocalAudit(
+    [
+      {
+        path: 'src/auth/login.ts',
+        content: [
+          `const jwtSecret = process.env.JWT_SECRET || 'dev-fallback-key';`,
+          `export function login(req: any, res: any, redis: any) {`,
+          `  console.log('Attempting login with', req.body.password);`,
+          `  res.redirect(req.query.next);`,
+          `  return redis.keys('session:*');`,
+          `}`,
+          `// Safe log line should not trigger SEC-015`,
+          `logger.info('JWT secret is missing from environment');`,
+        ].join('\n'),
+      },
+      {
+        path: 'migrations/004_idx.sql',
+        content: [
+          'CREATE INDEX idx_users_email ON users (email);',
+          'CREATE INDEX CONCURRENTLY idx_orders_tenant ON orders (tenant_id);',
+        ].join('\n'),
+      },
+    ],
+    { projectName: 'Round 6 Rules', sourceType: 'sample' }
+  );
+
+  const ruleIds = new Set(report.findings.map((f) => f.ruleId));
+  assert.equal(ruleIds.has('SEC-014'), true, 'Expected SEC-014 fallback secret');
+  assert.equal(ruleIds.has('SEC-015'), true, 'Expected SEC-015 secret logging');
+  assert.equal(ruleIds.has('SEC-016'), true, 'Expected SEC-016 open redirect');
+  assert.equal(ruleIds.has('REL-011'), true, 'Expected REL-011 Redis KEYS *');
+  assert.equal(ruleIds.has('REL-012'), true, 'Expected REL-012 blocking CREATE INDEX');
+  assert.equal(report.findings.filter((f) => f.ruleId === 'SEC-015').length, 1, 'Safe log message must not false-positive');
+  assert.equal(report.findings.filter((f) => f.ruleId === 'REL-012').length, 1, 'CONCURRENTLY index must not trigger REL-012');
+
+  const hook = generateLocalGateHookScript(DEFAULT_POLICY);
+  for (const id of ['SEC-014', 'SEC-015', 'SEC-016', 'REL-011', 'REL-012']) {
+    assert.ok(hook.includes(id), `Bash hook must enforce ${id}`);
+  }
+  const nodeRunner = generateNodeCiRunnerScript(DEFAULT_POLICY);
+  for (const id of ['SEC-014', 'SEC-015', 'SEC-016', 'REL-011', 'REL-012']) {
+    assert.ok(nodeRunner.includes(id), `Node.js CI runner must enforce ${id}`);
+  }
 });

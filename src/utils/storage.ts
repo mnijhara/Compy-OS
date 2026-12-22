@@ -183,3 +183,42 @@ export function estimateLocalStorageBytes(): number {
   }
   return total;
 }
+
+export function exportAllLocalDataJson(): string {
+  const dump: Record<string, unknown> = {
+    tool: 'Comply OS',
+    exportedAt: new Date().toISOString(),
+    data: {},
+  };
+  const dataMap = dump.data as Record<string, unknown>;
+  try {
+    const allKeys = [...Object.values(KEYS), 'comply_os_briefing_notes_v1'];
+    for (const key of allKeys) {
+      const raw = localStorage.getItem(key);
+      if (raw === null) continue;
+      try {
+        dataMap[key] = JSON.parse(raw);
+      } catch {
+        dataMap[key] = raw;
+      }
+    }
+  } catch {
+    // Ignore storage read restrictions
+  }
+  return JSON.stringify(dump, null, 2);
+}
+
+export function clearAllLocalData(): void {
+  try {
+    const allKeys = [
+      ...Object.values(KEYS),
+      ...Object.values(LEGACY_KEYS),
+      'comply_os_briefing_notes_v1',
+    ];
+    for (const key of allKeys) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
+}

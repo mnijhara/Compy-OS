@@ -683,7 +683,105 @@ export const BUILTIN_RULES: AuditRule[] = [
     fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb'],
     match: regexLineMatcher(/\b(?:flushall|flushdb)\s*\(\s*\)/i),
   },
+  {
+    id: 'SEC-014',
+    title: 'Hardcoded fallback secret when environment variable is unset',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-798',
+    summary:
+      'Using expressions like process.env.JWT_SECRET || "dev-secret" silently boots production with a publicly known signing key if environment configuration drifts.',
+    blastRadius:
+      'Complete authentication bypass and arbitrary session/JWT token forgery whenever the runtime variable is omitted or misspelled.',
+    remediation:
+      'Fail fast at startup if a required secret environment variable is missing instead of falling back to a hardcoded string literal.',
+    safeExample: `const jwtSecret = process.env.JWT_SECRET;\nif (!jwtSecret) {\n  throw new Error('JWT_SECRET environment variable is required');\n}`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /process\.env\.[A-Z0-9_]*(?:SECRET|JWT|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY|SIGNING_KEY)[A-Z0-9_]*\s*(?:\|\||\?\?)\s*['"`][^'"`]{4,}['"`]/i
+    ),
+  },
+  {
+    id: 'SEC-015',
+    title: 'Potential credential or secret logged to stdout/telemetry',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-532',
+    summary:
+      'Passing password, apiKey, privateKey, jwtSecret, or authToken fields straight into console or structured log statements leaks sensitive secrets into shared log pipelines.',
+    blastRadius:
+      'Permanent exposure of production credentials and session tokens inside log aggregators, SIEM dashboards, or support bundles.',
+    remediation:
+      'Redact sensitive fields explicitly before logging and never emit raw Authorization headers, tokens, or passwords.',
+    safeExample: `logger.info({ userId: user.id, event: 'auth.login' }, 'User authenticated');`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /\b(?:console\.(?:log|info|warn|error|debug)|logger\.(?:log|info|warn|error|debug))\s*\([^;\n]*\b(?:password|passwd|apiKey|api_key|jwtSecret|privateKey|clientSecret|authToken|authorization)\b/i,
+      {
+        excludeLine: /(?:redacted|masked|\[REDACTED\]|length|missing|required|invalid|must be|not set)/i,
+      }
+    ),
+  },
+  {
+    id: 'SEC-016',
+    title: 'Potential open redirect from unvalidated request input',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-601',
+    summary:
+      'Calling res.redirect() directly with req.query, req.body, or req.params enables attackers to bounce authenticated users to phishing sites using your trusted domain.',
+    blastRadius:
+      'Credential phishing, OAuth token leakage via redirect chains, and brand reputation abuse during login or checkout flows.',
+    remediation:
+      'Allow only relative same-origin paths (starting with "/" and not "//") or verify the destination hostname against a strict allowlist.',
+    safeExample: `const next = String(req.query.next ?? '/');\nconst safeTarget = next.startsWith('/') && !next.startsWith('//') ? next : '/';\nreturn res.redirect(safeTarget);`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /\bres\.redirect\s*\(\s*(?:\d{3}\s*,\s*)?(?:req\.(?:query|body|params)|request\.(?:query|body|params))/i
+    ),
+  },
+  {
+    id: 'REL-011',
+    title: 'Blocking Redis KEYS * command in runtime path',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Single-Threaded Cache Freeze',
+    summary:
+      'Calling redis.keys("*") or keys("prefix:*") executes an O(N) blocking scan on single-threaded Redis, stalling every concurrent request across the cluster.',
+    blastRadius:
+      'Latency spikes, upstream gateway timeouts, and cascading P0 outages across all services sharing the cache cluster.',
+    remediation:
+      'Replace KEYS with incremental cursor-based SCAN / scanIterator or maintain an explicit key index set.',
+    safeExample: `for await (const key of redis.scanIterator({ MATCH: 'session:*', COUNT: 100 })) {\n  await redis.del(key);\n}`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rb'],
+    match: regexLineMatcher(
+      /\b(?:redis|cache|client)\s*\.\s*keys\s*\(\s*['"`][^'"`]*\*[^'"`]*['"`]/i
+    ),
+  },
+  {
+    id: 'REL-012',
+    title: 'Blocking CREATE INDEX without CONCURRENTLY in SQL migration',
+    category: 'disruption',
+    severity: 'medium',
+    cweOrPattern: 'Table Write-Lock Outage',
+    summary:
+      'Running CREATE INDEX without CONCURRENTLY in PostgreSQL acquires a SHARE lock that blocks all INSERT/UPDATE/DELETE writes until index building finishes.',
+    blastRadius:
+      'Application write stalls, connection pool exhaustion, and customer-facing 5xx errors during live production deployments.',
+    remediation:
+      'Use CREATE INDEX CONCURRENTLY (outside an explicit transaction block) so production writes continue unimpeded.',
+    safeExample: `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_tenant_created\n  ON orders (tenant_id, created_at DESC);`,
+    fileExtensions: ['.sql'],
+    match: regexLineMatcher(
+      /\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)/i,
+      {
+        excludeLine: /CONCURRENTLY/i,
+      }
+    ),
+  },
 ];
+
+export const RULE_PACK_VERSION = '2026.12.1';
 
 const MAX_CUSTOM_PATTERN_LENGTH = 240;
 
