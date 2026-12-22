@@ -14,6 +14,8 @@ import {
   clearAllLocalData,
   estimateLocalStorageBytes,
   exportAllLocalDataJson,
+  importAllLocalDataJson,
+  type RestoredLocalBundle,
 } from '../utils/storage';
 
 interface LocalPrivacyViewProps {
@@ -22,6 +24,7 @@ interface LocalPrivacyViewProps {
   totalScansThisSession: number;
   onImportPolicy: (next: AuditPolicy) => void;
   onWipeAllData?: () => void;
+  onRestoreBackup?: (bundle: RestoredLocalBundle) => void;
 }
 
 type RunnerMode = 'bash' | 'node' | 'github' | 'gitlab';
@@ -32,13 +35,16 @@ export function LocalPrivacyView({
   totalScansThisSession,
   onImportPolicy,
   onWipeAllData,
+  onRestoreBackup,
 }: LocalPrivacyViewProps) {
   const [scriptMode, setScriptMode] = useState<RunnerMode>('bash');
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedPolicy, setCopiedPolicy] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [importStatus, setImportStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const policyFileInputRef = useRef<HTMLInputElement>(null);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
 
   const hookScript = useMemo(
     () => generateLocalGateHookScript(policy, suppressions),
@@ -113,6 +119,26 @@ export function LocalPrivacyView({
     }
   }
 
+  async function handleBackupFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const bundle = importAllLocalDataJson(raw);
+      onRestoreBackup?.(bundle);
+      setBackupStatus({
+        kind: 'success',
+        message: `Restored ${bundle.restoredKeyCount} local data section(s) from ${file.name}.`,
+      });
+    } catch (err) {
+      setBackupStatus({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Invalid backup JSON file.',
+      });
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Zero-Exfiltration Local Architecture Proof */}
@@ -166,6 +192,21 @@ export function LocalPrivacyView({
                 <Download className="h-3 w-3 text-[#1D4ED8]" aria-hidden="true" />
                 Backup Data
               </button>
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              >
+                <Upload className="h-3 w-3 text-[#0F766E]" aria-hidden="true" />
+                Restore Backup
+              </button>
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => void handleBackupFileChange(e)}
+              />
               {confirmWipe ? (
                 <div className="inline-flex items-center gap-1.5">
                   <button
@@ -173,6 +214,7 @@ export function LocalPrivacyView({
                     onClick={() => {
                       clearAllLocalData();
                       setConfirmWipe(false);
+                      setBackupStatus({ kind: 'success', message: 'All local Comply OS device data wiped.' });
                       onWipeAllData?.();
                     }}
                     className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-md whitespace-nowrap"
@@ -198,6 +240,16 @@ export function LocalPrivacyView({
                 </button>
               )}
             </div>
+            {backupStatus && (
+              <p
+                role="status"
+                className={`mt-2 text-[11px] font-medium ${
+                  backupStatus.kind === 'success' ? 'text-[#047857]' : 'text-[#DC2626]'
+                }`}
+              >
+                {backupStatus.message}
+              </p>
+            )}
           </div>
 
           <div className="p-6">

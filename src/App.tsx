@@ -43,6 +43,7 @@ import {
   saveSavedHeaders,
   saveScopeCharter,
   saveSuppressions,
+  type RestoredLocalBundle,
 } from './utils/storage';
 import { AuditWorkspace } from './components/AuditWorkspace';
 import { RolloutGateView } from './components/RolloutGateView';
@@ -308,6 +309,25 @@ export default function App() {
     );
   }
 
+  function handleRestoreBackup(bundle: RestoredLocalBundle) {
+    const nextPolicy = bundle.policy ?? policy;
+    const nextSuppressions = bundle.suppressions ?? suppressions;
+    if (bundle.policy) setPolicy(bundle.policy);
+    if (bundle.suppressions) setSuppressions(bundle.suppressions);
+    if (bundle.history) setHistory(bundle.history);
+    if (bundle.charter) setCharter(bundle.charter);
+    if (bundle.headers !== undefined) setRawHeaders(bundle.headers);
+    if (bundle.checklist) setChecklistState(bundle.checklist);
+    setActiveReport(
+      runLocalAudit(rawBaselineSource.files, {
+        projectName: rawBaselineSource.projectName,
+        sourceType: rawBaselineSource.sourceType,
+        policy: nextPolicy,
+        suppressions: nextSuppressions,
+      })
+    );
+  }
+
   function handleRecordRollout(diff: RolloutDiffResult) {
     const record: HistoryRecord = {
       id: `hist_${diff.id}`,
@@ -409,7 +429,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.1.0 · Rulepack {RULE_PACK_VERSION}
+            v1.2.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>
@@ -575,6 +595,7 @@ export default function App() {
               totalScansThisSession={sessionScanCount}
               onImportPolicy={handlePolicyChange}
               onWipeAllData={handleWipeAllData}
+              onRestoreBackup={handleRestoreBackup}
             />
           )}
         </main>

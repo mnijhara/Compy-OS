@@ -779,9 +779,88 @@ export const BUILTIN_RULES: AuditRule[] = [
       }
     ),
   },
+  {
+    id: 'SEC-017',
+    title: 'Unsafe deserialization of untrusted payloads',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-502',
+    summary:
+      'Calling pickle.loads(), yaml.load() without SafeLoader, or Java ObjectInputStream.readObject() allows attackers to achieve arbitrary code execution via crafted payloads.',
+    blastRadius:
+      'Immediate remote code execution (RCE) inside application servers or worker queues processing external messages.',
+    remediation:
+      'Use JSON or yaml.safe_load() / SafeLoader for structured data, and avoid pickle or native object deserialization on untrusted input.',
+    safeExample: `import yaml\nconfig = yaml.safe_load(raw_yaml)`,
+    fileExtensions: ['.py', '.java', '.kt', '.rb', '.php'],
+    match: regexLineMatcher(
+      /\b(?:pickle\.loads?|cPickle\.loads?|yaml\.load\s*\([^)\n]*(?!SafeLoader)|ObjectInputStream\s*\(|Marshal\.load\s*\(|unserialize\s*\()/i,
+      {
+        excludeLine: /(?:safe_load|SafeLoader|CSafeLoader)/i,
+      }
+    ),
+  },
+  {
+    id: 'SEC-018',
+    title: 'Plaintext HTTP URL used with credentials or sensitive endpoint',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-319',
+    summary:
+      'Sending authorization tokens, passwords, or payment/billing traffic over unencrypted http:// exposes credentials and session data to passive interception or tampering.',
+    blastRadius:
+      'Credential theft, API token hijacking, and man-in-the-middle payload manipulation across public or internal networks.',
+    remediation:
+      'Upgrade the endpoint scheme to https:// with strict TLS certificate validation.',
+    safeExample: `const billingUrl = 'https://billing.company.internal/v2/charge';`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java', '.yaml', '.yml', '.env', '.conf'],
+    match: regexLineMatcher(
+      /http:\/\/(?!localhost\b|127\.0\.0\.1\b|0\.0\.0\.0\b|\[::1\])[^\s'"`]*\b(?:auth|login|oauth|token|secret|password|billing|payment|checkout|admin)\b/i,
+      {
+        excludeLine: /(?:example\.com|schema\.org|w3\.org|xmlns|test\.local)/i,
+      }
+    ),
+  },
+  {
+    id: 'SEC-019',
+    title: 'World-writable or world-executable permissions (chmod 777)',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-276',
+    summary:
+      'Assigning 0777 / 0o777 permissions lets any local user or compromised sidecar process read, overwrite, or execute sensitive binaries and configuration files.',
+    blastRadius:
+      'Local privilege escalation, tampered runtime scripts, and unauthorized disclosure of secrets inside shared hosts or containers.',
+    remediation:
+      'Apply least-privilege permissions such as 0640 for config files, 0600 for private keys, or 0750 for executable directories.',
+    safeExample: `chmod 0640 /etc/app/config.yaml`,
+    fileExtensions: ['.sh', '.ts', '.js', '.py', '.go', '.tf', '.yaml', '.yml'],
+    fileNamePatterns: [/Dockerfile/i],
+    match: regexLineMatcher(
+      /(?:\bchmod\s+(?:-[A-Za-z]+\s+)*0?777\b|\b(?:chmod|chmodSync|os\.chmod)\s*\([^,\n]+,\s*(?:0o?|['"])?0?777\b)/i
+    ),
+  },
+  {
+    id: 'REL-013',
+    title: 'Dynamic RegExp constructed from request input (ReDoS risk)',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'CWE-1333 / Event-Loop Freeze',
+    summary:
+      'Passing unescaped user-supplied request strings directly into new RegExp() allows catastrophic backtracking inputs that pin CPU at 100% and freeze the entire event loop.',
+    blastRadius:
+      'Single-request denial of service (DoS) taking down every concurrent user session on the worker process.',
+    remediation:
+      'Use literal string matching (.includes()/.startsWith()) or escape regex metacharacters and cap input length before constructing RegExp.',
+    safeExample: `const needle = String(req.query.q ?? '').slice(0, 80).toLowerCase();\nconst matches = items.filter((i) => i.name.toLowerCase().includes(needle));`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /\bnew\s+RegExp\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:query|body|params)|params\.|ctx\.(?:query|request\.body))/i
+    ),
+  },
 ];
 
-export const RULE_PACK_VERSION = '2026.12.1';
+export const RULE_PACK_VERSION = '2026.12.2';
 
 const MAX_CUSTOM_PATTERN_LENGTH = 240;
 

@@ -16,6 +16,7 @@ import {
   exportAuditJson,
   exportAuditMarkdown,
   exportAuditSarif,
+  exportFindingsCsv,
   exportHistoryCsv,
   exportRolloutJson,
   exportRolloutMarkdown,
@@ -291,7 +292,7 @@ test('local exporters redact secrets, retain suppression audit trails, include p
   const rolloutJson = JSON.parse(exportRolloutJson(diff, customPolicy));
   assert.equal(rolloutJson.verdict, 'block');
   assert.equal(rolloutJson.redacted, true);
-  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.1');
+  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.2');
 
   // Hook script enforces pre-push & --pre-commit, scans git blobs, all 23 rules + customRules, and honors disabled/suppressed
   const script = generateLocalGateHookScript(customPolicy, [
@@ -627,4 +628,55 @@ test('detects SEC-014 fallback secret, SEC-015 secret logging, SEC-016 open redi
   for (const id of ['SEC-014', 'SEC-015', 'SEC-016', 'REL-011', 'REL-012']) {
     assert.ok(nodeRunner.includes(id), `Node.js CI runner must enforce ${id}`);
   }
+});
+
+test('detects SEC-017 deserialization, SEC-018 plaintext auth HTTP, SEC-019 chmod 777, REL-013 ReDoS, and exports redacted findings CSV', () => {
+  const report = runLocalAudit(
+    [
+      {
+        path: 'worker/ingest.py',
+        content: [
+          'import pickle, yaml',
+          'payload = pickle.loads(raw)',
+          'cfg = yaml.safe_load(raw_yaml)',
+          'billing = "http://internal.company.io/billing/charge"',
+          'local_ok = "http://localhost:8000/auth/login"',
+        ].join('\n'),
+      },
+      {
+        path: 'scripts/setup.sh',
+        content: 'chmod 777 /var/app/config\n',
+      },
+      {
+        path: 'src/api/search.ts',
+        content: [
+          'export function search(req: any) {',
+          '  return new RegExp(req.query.q);',
+          '}',
+          `const key = '${'sk_live'}_98765432109876543210';`,
+        ].join('\n'),
+      },
+    ],
+    { projectName: 'Round 7 Rules', sourceType: 'sample' }
+  );
+
+  const ruleIds = new Set(report.findings.map((f) => f.ruleId));
+  assert.equal(ruleIds.has('SEC-017'), true, 'Expected SEC-017 deserialization');
+  assert.equal(ruleIds.has('SEC-018'), true, 'Expected SEC-018 plaintext HTTP billing endpoint');
+  assert.equal(ruleIds.has('SEC-019'), true, 'Expected SEC-019 chmod 777');
+  assert.equal(ruleIds.has('REL-013'), true, 'Expected REL-013 dynamic RegExp ReDoS');
+  assert.equal(report.findings.filter((f) => f.ruleId === 'SEC-017').length, 1, 'safe_load must not trigger SEC-017');
+  assert.equal(report.findings.filter((f) => f.ruleId === 'SEC-018').length, 1, 'localhost HTTP must not trigger SEC-018');
+
+  const hook = generateLocalGateHookScript(DEFAULT_POLICY);
+  const runner = generateNodeCiRunnerScript(DEFAULT_POLICY);
+  for (const id of ['SEC-017', 'SEC-018', 'SEC-019', 'REL-013']) {
+    assert.ok(hook.includes(id), `Bash hook must enforce ${id}`);
+    assert.ok(runner.includes(id), `Node.js CI runner must enforce ${id}`);
+  }
+
+  const csv = exportFindingsCsv(report.findings);
+  assert.ok(csv.startsWith('rule_id,severity,category,'));
+  assert.ok(!csv.includes('98765432109876543210'), 'Findings CSV must redact secret literals');
+  assert.ok(csv.includes('<REDACTED>'));
 });

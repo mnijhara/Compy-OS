@@ -18,7 +18,7 @@ import type {
   FindingSeverity,
   SkippedFileInfo,
 } from '../engine/types';
-import { exportAuditJson, exportAuditMarkdown, exportAuditSarif, redactSecrets } from '../engine/export';
+import { exportAuditJson, exportAuditMarkdown, exportAuditSarif, exportFindingsCsv, redactSecrets } from '../engine/export';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText } from './SeverityLabel';
 
@@ -266,6 +266,20 @@ export function AuditWorkspace({
             >
               <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
               Export Markdown
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerLocalDownload(
+                  `${slug}-findings.csv`,
+                  exportFindingsCsv(filteredFindings),
+                  'text/csv'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+              Export CSV
             </button>
             <button
               type="button"

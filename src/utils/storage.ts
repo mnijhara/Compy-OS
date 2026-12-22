@@ -222,3 +222,79 @@ export function clearAllLocalData(): void {
     // Ignore storage removal errors
   }
 }
+
+export interface RestoredLocalBundle {
+  restoredKeyCount: number;
+  policy?: AuditPolicy;
+  suppressions?: SuppressionEntry[];
+  history?: HistoryRecord[];
+  charter?: ScopeCharter;
+  headers?: string;
+  checklist?: ChecklistStateMap;
+}
+
+export function importAllLocalDataJson(raw: string): RestoredLocalBundle {
+  const parsed = JSON.parse(raw) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Backup file must be a valid Comply OS JSON object.');
+  }
+  const obj = parsed as Record<string, unknown>;
+  const data = obj.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Backup file is missing the "data" object.');
+  }
+  const dataMap = data as Record<string, unknown>;
+  const result: RestoredLocalBundle = { restoredKeyCount: 0 };
+
+  if (dataMap[KEYS.policy] && typeof dataMap[KEYS.policy] === 'object' && !Array.isArray(dataMap[KEYS.policy])) {
+    const p = dataMap[KEYS.policy] as Partial<AuditPolicy>;
+    result.policy = {
+      ...DEFAULT_POLICY,
+      ...p,
+      disabledRuleIds: Array.isArray(p.disabledRuleIds) ? p.disabledRuleIds : [],
+      customRules: Array.isArray(p.customRules) ? p.customRules : [],
+    };
+    savePolicy(result.policy);
+    result.restoredKeyCount++;
+  }
+  if (Array.isArray(dataMap[KEYS.suppressions])) {
+    result.suppressions = dataMap[KEYS.suppressions] as SuppressionEntry[];
+    saveSuppressions(result.suppressions);
+    result.restoredKeyCount++;
+  }
+  if (Array.isArray(dataMap[KEYS.history])) {
+    result.history = dataMap[KEYS.history] as HistoryRecord[];
+    saveHistory(result.history);
+    result.restoredKeyCount++;
+  }
+  if (dataMap[KEYS.charter] && typeof dataMap[KEYS.charter] === 'object' && !Array.isArray(dataMap[KEYS.charter])) {
+    result.charter = {
+      ...DEFAULT_SCOPE_CHARTER,
+      ...(dataMap[KEYS.charter] as Partial<ScopeCharter>),
+    };
+    saveScopeCharter(result.charter);
+    result.restoredKeyCount++;
+  }
+  if (typeof dataMap[KEYS.headers] === 'string') {
+    result.headers = dataMap[KEYS.headers] as string;
+    saveSavedHeaders(result.headers);
+    result.restoredKeyCount++;
+  }
+  if (dataMap[KEYS.checklist] && typeof dataMap[KEYS.checklist] === 'object' && !Array.isArray(dataMap[KEYS.checklist])) {
+    result.checklist = dataMap[KEYS.checklist] as ChecklistStateMap;
+    saveChecklistState(result.checklist);
+    result.restoredKeyCount++;
+  }
+  if (typeof dataMap.comply_os_briefing_notes_v1 === 'string') {
+    try {
+      localStorage.setItem('comply_os_briefing_notes_v1', dataMap.comply_os_briefing_notes_v1);
+      result.restoredKeyCount++;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  if (result.restoredKeyCount === 0) {
+    throw new Error('No recognized Comply OS backup keys were found in this file.');
+  }
+  return result;
+}

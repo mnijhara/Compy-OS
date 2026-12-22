@@ -724,6 +724,38 @@ ${checkEnabled('REL-012') ? `
       fi
       ;;
   esac` : ''}
+${checkEnabled('SEC-017') ? `
+  case "$FILE" in
+    *.py|*.java|*.kt|*.rb|*.php)
+      if grep -niE "\\b(pickle\\.loads?|cPickle\\.loads?|yaml\\.load\\(|ObjectInputStream\\(|Marshal\\.load\\(|unserialize\\()" "$TMP_FILE" | grep -viE "safe_load|SafeLoader|CSafeLoader" >/dev/null 2>&1; then
+        report_hit CRITICAL SEC-017 "$FILE" "Unsafe deserialization of untrusted payload"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('SEC-018') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.java|*.yaml|*.yml|*.env|*.conf)
+      if grep -niE "http://[^[:space:]'\\\"]*(auth|login|oauth|token|secret|password|billing|payment|checkout|admin)" "$TMP_FILE" | grep -viE "localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|example\\.com|schema\\.org|w3\\.org|xmlns|test\\.local" >/dev/null 2>&1; then
+        report_hit HIGH_SEC SEC-018 "$FILE" "Plaintext HTTP URL used with credentials or sensitive endpoint"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('SEC-019') ? `
+  case "$FILE" in
+    *.sh|*.ts|*.js|*.py|*.go|*.tf|*.yaml|*.yml|*Dockerfile*)
+      if grep -niE "\\bchmod[[:space:]]+(-[A-Za-z]+[[:space:]]+)*0?777\\b|(chmod|chmodSync|os\\.chmod)\\([^,]+,[[:space:]]*(0o?|['\\\"])?0?777\\b" "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_SEC SEC-019 "$FILE" "World-writable chmod 777 permission detected"
+      fi
+      ;;
+  esac` : ''}
+${checkEnabled('REL-013') ? `
+  case "$FILE" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs)
+      if grep -niE "\\bnew[[:space:]]+RegExp\\([[:space:]]*(req|request|params|ctx)\\." "$TMP_FILE" >/dev/null 2>&1; then
+        report_hit HIGH_REL REL-013 "$FILE" "Dynamic RegExp from request input (ReDoS risk)"
+      fi
+      ;;
+  esac` : ''}
 ${customRuleBlocks}
 }
 
@@ -1125,6 +1157,19 @@ const BUILTIN_RULES = [
   { id: 'REL-012', title: 'Blocking CREATE INDEX without CONCURRENTLY in SQL migration', category: 'disruption', severity: 'medium',
     exts: ['.sql'],
     match: regexLineMatcher(/\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?!CONCURRENTLY\\b)/i, { excludeLine: /CONCURRENTLY/i }) },
+  { id: 'SEC-017', title: 'Unsafe deserialization of untrusted payloads', category: 'security', severity: 'critical',
+    exts: ['.py', '.java', '.kt', '.rb', '.php'],
+    match: regexLineMatcher(/\\b(?:pickle\\.loads?|cPickle\\.loads?|yaml\\.load\\s*\\([^)\\n]*(?!SafeLoader)|ObjectInputStream\\s*\\(|Marshal\\.load\\s*\\(|unserialize\\s*\\()/i, { excludeLine: /(?:safe_load|SafeLoader|CSafeLoader)/i }) },
+  { id: 'SEC-018', title: 'Plaintext HTTP URL used with credentials or sensitive endpoint', category: 'security', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.java', '.yaml', '.yml', '.env', '.conf'],
+    match: regexLineMatcher(/http:\\/\\/(?!localhost\\b|127\\.0\\.0\\.1\\b|0\\.0\\.0\\.0\\b|\\[::1\\])[^\\s'"\`]*\\b(?:auth|login|oauth|token|secret|password|billing|payment|checkout|admin)\\b/i, { excludeLine: /(?:example\\.com|schema\\.org|w3\\.org|xmlns|test\\.local)/i }) },
+  { id: 'SEC-019', title: 'World-writable or world-executable permissions (chmod 777)', category: 'security', severity: 'high',
+    exts: ['.sh', '.ts', '.js', '.py', '.go', '.tf', '.yaml', '.yml'],
+    namePatterns: [/Dockerfile/i],
+    match: regexLineMatcher(/(?:\\bchmod\\s+(?:-[A-Za-z]+\\s+)*0?777\\b|\\b(?:chmod|chmodSync|os\\.chmod)\\s*\\([^,\\n]+,\\s*(?:0o?|['"])?0?777\\b)/i) },
+  { id: 'REL-013', title: 'Dynamic RegExp constructed from request input (ReDoS risk)', category: 'disruption', severity: 'high',
+    exts: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(/\\bnew\\s+RegExp\\s*\\(\\s*(?:req\\.(?:query|body|params)|request\\.(?:query|body|params)|params\\.|ctx\\.(?:query|request\\.body))/i) },
 ];
 
 function walkFiles(rootDir, currentDir = rootDir, out = []) {
@@ -1364,6 +1409,48 @@ export function exportHistoryCsv(history: HistoryRecord[]): string {
       r.introducedCount ?? '',
       r.resolvedCount ?? '',
       r.createdAt,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+
+  return [header, ...rows].join('\n');
+}
+
+export function exportFindingsCsv(findings: AuditReport['findings']): string {
+  const header = [
+    'rule_id',
+    'severity',
+    'category',
+    'title',
+    'file_path',
+    'line',
+    'column',
+    'cwe_or_pattern',
+    'suppressed',
+    'suppression_owner',
+    'suppression_expires_at',
+    'suppression_expired',
+    'snippet_redacted',
+    'remediation',
+  ].join(',');
+
+  const rows = findings.map((f) =>
+    [
+      f.ruleId,
+      f.severity,
+      f.category,
+      f.title,
+      f.filePath,
+      f.line,
+      f.column,
+      f.cweOrPattern,
+      f.suppressed ? 'true' : 'false',
+      f.suppressionOwner ?? '',
+      f.suppressionExpiresAt ?? '',
+      f.suppressionExpired ? 'true' : 'false',
+      redactSecrets(f.snippet),
+      f.remediation,
     ]
       .map(escapeCsvCell)
       .join(',')
