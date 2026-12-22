@@ -16,8 +16,11 @@ import {
   exportAuditJson,
   exportAuditMarkdown,
   exportAuditSarif,
+  exportHistoryCsv,
   exportRolloutJson,
   exportRolloutMarkdown,
+  generateGitHubActionsYaml,
+  generateGitLabCiYaml,
   generateLocalGateHookScript,
   generateNodeCiRunnerScript,
   parseAndValidatePolicyJson,
@@ -542,4 +545,40 @@ test('generated Node.js CI runner executes cleanly with rule parity, fingerprint
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('CI workflow YAML generators and formula-safe History CSV exporter work cleanly', () => {
+  const ghYaml = generateGitHubActionsYaml();
+  assert.ok(ghYaml.includes('actions/checkout@v7'));
+  assert.ok(ghYaml.includes('actions/setup-node@v7'));
+  assert.ok(ghYaml.includes('node scripts/comply-os-scan.mjs'));
+  assert.ok(ghYaml.includes('comply-os.sarif'));
+
+  const glYaml = generateGitLabCiYaml();
+  assert.ok(glYaml.includes('comply_os_gate:'));
+  assert.ok(glYaml.includes('node scripts/comply-os-scan.mjs'));
+  assert.ok(glYaml.includes('comply-os.sarif'));
+
+  const csv = exportHistoryCsv([
+    {
+      id: 'h1',
+      kind: 'rollout',
+      title: '=SUM(A1:A2)',
+      subtitle: 'Quoted "text", here',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      verdict: 'block',
+      criticalCount: 1,
+      highCount: 2,
+      mediumCount: 0,
+      lowCount: 0,
+      filesScanned: 10,
+      introducedCount: 1,
+      resolvedCount: 3,
+    },
+  ]);
+  const lines = csv.split('\n');
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].startsWith('id,kind,title,'));
+  assert.ok(lines[1].includes('"\'=SUM(A1:A2)"'), 'Formula prefix must be neutralized in CSV export');
+  assert.ok(lines[1].includes('"Quoted ""text"", here"'), 'Embedded quotes must be RFC 4180 escaped');
 });

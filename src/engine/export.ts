@@ -5,6 +5,7 @@ import type {
   CustomRuleDefinition,
   FindingCategory,
   FindingSeverity,
+  HistoryRecord,
   RolloutDiffResult,
   SuppressionEntry,
 } from './types';
@@ -1208,4 +1209,111 @@ if (args.output) {
 process.exit(blocked ? 1 : 0);
 `;
 }
+
+export function generateGitHubActionsYaml(): string {
+  return `name: Comply OS Local Security & Outage Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  comply-os:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Run zero-dependency Comply OS scan
+        run: |
+          node scripts/comply-os-scan.mjs \\
+            --dir . \\
+            --policy comply-os.policy.json \\
+            --format sarif \\
+            --output comply-os.sarif
+
+      - name: Upload redacted SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comply-os-sarif
+          path: comply-os.sarif
+          if-no-files-found: ignore
+`;
+}
+
+export function generateGitLabCiYaml(): string {
+  return `comply_os_gate:
+  image: node:22-alpine
+  stage: test
+  script:
+    - node scripts/comply-os-scan.mjs --dir . --policy comply-os.policy.json --format sarif --output comply-os.sarif
+  artifacts:
+    when: always
+    paths:
+      - comply-os.sarif
+    expire_in: 30 days
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+`;
+}
+
+function escapeCsvCell(value: string | number | undefined): string {
+  const raw = String(value ?? '');
+  // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function exportHistoryCsv(history: HistoryRecord[]): string {
+  const header = [
+    'id',
+    'kind',
+    'title',
+    'subtitle',
+    'verdict',
+    'critical',
+    'high',
+    'medium',
+    'low',
+    'files_scanned',
+    'introduced',
+    'resolved',
+    'created_at',
+  ].join(',');
+
+  const rows = history.map((r) =>
+    [
+      r.id,
+      r.kind,
+      r.title,
+      r.subtitle,
+      r.verdict,
+      r.criticalCount,
+      r.highCount,
+      r.mediumCount,
+      r.lowCount,
+      r.filesScanned,
+      r.introducedCount ?? '',
+      r.resolvedCount ?? '',
+      r.createdAt,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+
+  return [header, ...rows].join('\n');
+}
+
 

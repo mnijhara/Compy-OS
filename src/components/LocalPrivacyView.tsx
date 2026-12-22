@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal, Upload } from 'lucide-react';
 import type { AuditPolicy, SuppressionEntry } from '../engine/types';
 import {
+  generateGitHubActionsYaml,
+  generateGitLabCiYaml,
   generateLocalGateHookScript,
   generateNodeCiRunnerScript,
   parseAndValidatePolicyJson,
@@ -16,13 +18,15 @@ interface LocalPrivacyViewProps {
   onImportPolicy: (next: AuditPolicy) => void;
 }
 
+type RunnerMode = 'bash' | 'node' | 'github' | 'gitlab';
+
 export function LocalPrivacyView({
   policy,
   suppressions,
   totalScansThisSession,
   onImportPolicy,
 }: LocalPrivacyViewProps) {
-  const [scriptMode, setScriptMode] = useState<'bash' | 'node'>('bash');
+  const [scriptMode, setScriptMode] = useState<RunnerMode>('bash');
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedPolicy, setCopiedPolicy] = useState(false);
   const [importStatus, setImportStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
@@ -36,9 +40,37 @@ export function LocalPrivacyView({
     () => generateNodeCiRunnerScript(policy, suppressions),
     [policy, suppressions]
   );
-  const activeScript = scriptMode === 'node' ? nodeRunnerScript : hookScript;
+  const githubYaml = useMemo(() => generateGitHubActionsYaml(), []);
+  const gitlabYaml = useMemo(() => generateGitLabCiYaml(), []);
+
+  const activeScript =
+    scriptMode === 'node'
+      ? nodeRunnerScript
+      : scriptMode === 'github'
+        ? githubYaml
+        : scriptMode === 'gitlab'
+          ? gitlabYaml
+          : hookScript;
   const activeScriptFilename =
-    scriptMode === 'node' ? 'comply-os-scan.mjs' : 'comply-os-pre-push.sh';
+    scriptMode === 'node'
+      ? 'comply-os-scan.mjs'
+      : scriptMode === 'github'
+        ? 'comply-os.yml'
+        : scriptMode === 'gitlab'
+          ? '.gitlab-ci.comply-os.yml'
+          : 'comply-os-pre-push.sh';
+  const activeMime =
+    scriptMode === 'node'
+      ? 'text/javascript'
+      : scriptMode === 'bash'
+        ? 'text/x-shellscript'
+        : 'text/yaml';
+  const activeDownloadLabel =
+    scriptMode === 'node'
+      ? 'Download .mjs'
+      : scriptMode === 'bash'
+        ? 'Download .sh'
+        : 'Download .yml';
   const policyJson = useMemo(() => JSON.stringify(policy, null, 2), [policy]);
   const storageKb = (estimateLocalStorageBytes() / 1024).toFixed(1);
 
@@ -140,42 +172,36 @@ export function LocalPrivacyView({
                 </h2>
               </div>
               <div
-                className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+                className="inline-flex flex-wrap items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
                 role="tablist"
                 aria-label="CLI runner format"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={scriptMode === 'bash'}
-                  onClick={() => {
-                    setScriptMode('bash');
-                    setCopiedScript(false);
-                  }}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
-                    scriptMode === 'bash'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Git Hook (.sh)
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={scriptMode === 'node'}
-                  onClick={() => {
-                    setScriptMode('node');
-                    setCopiedScript(false);
-                  }}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
-                    scriptMode === 'node'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Node.js CI (.mjs)
-                </button>
+                {(
+                  [
+                    ['bash', 'Git Hook (.sh)'],
+                    ['node', 'Node.js CI (.mjs)'],
+                    ['github', 'GitHub Actions'],
+                    ['gitlab', 'GitLab CI'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={scriptMode === mode}
+                    onClick={() => {
+                      setScriptMode(mode);
+                      setCopiedScript(false);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                      scriptMode === mode
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -199,16 +225,12 @@ export function LocalPrivacyView({
               <button
                 type="button"
                 onClick={() =>
-                  triggerLocalDownload(
-                    activeScriptFilename,
-                    activeScript,
-                    scriptMode === 'node' ? 'text/javascript' : 'text/x-shellscript'
-                  )
+                  triggerLocalDownload(activeScriptFilename, activeScript, activeMime)
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                {scriptMode === 'node' ? 'Download .mjs' : 'Download .sh'}
+                {activeDownloadLabel}
               </button>
             </div>
           </div>
@@ -218,11 +240,19 @@ export function LocalPrivacyView({
               <p className="text-xs text-slate-600 mb-3">
                 Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> (scans committed changes being pushed) or run with <code className="text-slate-800">--pre-commit</code> for staged files. Enforces all 23 built-in rules, {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
               </p>
-            ) : (
+            ) : scriptMode === 'node' ? (
               <p className="text-xs text-slate-600 mb-3">
                 Zero-dependency cross-platform runner for Node.js 18+ (Linux, macOS, Windows, GitHub Actions, GitLab CI, Jenkins). Run{' '}
                 <code className="text-slate-800">node comply-os-scan.mjs --dir . --format sarif --output comply-os.sarif</code>
                 . Honors exact fingerprints, suppression expiry, secret redaction, all 23 built-in rules, and {policy.customRules?.length ?? 0} custom rule{(policy.customRules?.length ?? 0) === 1 ? '' : 's'}.
+              </p>
+            ) : scriptMode === 'github' ? (
+              <p className="text-xs text-slate-600 mb-3">
+                Save to <code className="text-slate-800">.github/workflows/comply-os.yml</code> alongside <code className="text-slate-800">scripts/comply-os-scan.mjs</code> and <code className="text-slate-800">comply-os.policy.json</code>. Runs entirely on your runner with zero third-party SaaS uploads.
+              </p>
+            ) : (
+              <p className="text-xs text-slate-600 mb-3">
+                Include in <code className="text-slate-800">.gitlab-ci.yml</code> alongside <code className="text-slate-800">scripts/comply-os-scan.mjs</code> and <code className="text-slate-800">comply-os.policy.json</code> to block risky merge requests and store redacted SARIF artifacts.
               </p>
             )}
             <pre className="p-4 bg-slate-50 border border-slate-200 text-slate-800 rounded-md overflow-x-auto max-h-[540px] font-mono text-[11px] leading-relaxed">

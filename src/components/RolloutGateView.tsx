@@ -8,6 +8,7 @@ import {
   FolderOpen,
   GitCompare,
   Plus,
+  Printer,
   Save,
   XOctagon,
 } from 'lucide-react';
@@ -162,7 +163,7 @@ export function RolloutGateView({
   return (
     <div className="space-y-6">
       {/* Rollout Scenario Controls */}
-      <section className="bg-white border border-slate-200 rounded-lg p-6">
+      <section className="no-print bg-white border border-slate-200 rounded-lg p-6">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-slate-900">
@@ -369,7 +370,15 @@ export function RolloutGateView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              Print / PDF
+            </button>
             <button
               type="button"
               onClick={handleSaveToHistory}
