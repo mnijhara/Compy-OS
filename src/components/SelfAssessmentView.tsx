@@ -162,7 +162,7 @@ export function SelfAssessmentView({
             >
               {charter.authorizedConfirmed ? 'Confirmed Locally' : 'Pending Sign-off'}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
+            <p className="mt-0.5 text-xs text-slate-500 leading-snug break-words">
               {charter.environment} · {charter.targetName || 'Unnamed target'}
             </p>
           </div>
@@ -202,7 +202,7 @@ export function SelfAssessmentView({
             <p className="mt-1 text-2xl font-semibold font-mono tabular-nums text-[#1E3A8A]">
               {activeReport.summary.activeFindings}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
+            <p className="mt-0.5 text-xs text-slate-500 leading-snug break-words">
               From {activeReport.projectName}
             </p>
           </div>

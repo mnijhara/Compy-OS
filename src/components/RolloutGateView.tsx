@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   FolderOpen,
   GitCompare,
@@ -54,6 +56,13 @@ export function RolloutGateView({
   const [diffTab, setDiffTab] = useState<DiffTab>('introduced');
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
+  const [copiedFix, setCopiedFix] = useState(false);
+
+  function handleCopyFix(code: string) {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedFix(true);
+    setTimeout(() => setCopiedFix(false), 1800);
+  }
 
   const activePair = useMemo(
     () => SAMPLE_ROLLOUT_PAIRS.find((p) => p.id === selectedPairId) ?? SAMPLE_ROLLOUT_PAIRS[0],
@@ -185,19 +194,38 @@ export function RolloutGateView({
         </div>
 
         {/* Preset Switcher & Inline Rollout Simulation */}
-        <div className="mt-5 pt-5 border-t border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-500 mr-1">
-              Local Scenarios:
+        <div className="mt-5 pt-5 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-xs font-medium text-slate-500 mr-1 shrink-0">
+              Baseline / Scenarios:
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPairId('current-workspace');
+                setCustomBaseline(baselineReport);
+                setCustomCandidate(null);
+                setDiffTab('introduced');
+                setSelectedFindingId(null);
+                setSavedToast(false);
+              }}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors text-left max-w-full break-words ${
+                selectedPairId === 'current-workspace' ||
+                (customBaseline && customBaseline.id === baselineReport.id)
+                  ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/40'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Active Workspace: {baselineReport.projectName}
+            </button>
             {SAMPLE_ROLLOUT_PAIRS.map((pair) => {
-              const active = !customCandidate && selectedPairId === pair.id;
+              const active = !customCandidate && !customBaseline && selectedPairId === pair.id;
               return (
                 <button
                   key={pair.id}
                   type="button"
                   onClick={() => handleSelectPreset(pair.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors text-left max-w-full break-words ${
                     active
                       ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/40'
                       : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
@@ -215,7 +243,7 @@ export function RolloutGateView({
               setShowPatchBox((prev) => !prev);
               setPatchError(null);
             }}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start lg:self-auto"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             {showPatchBox ? 'Hide Patch Simulator' : 'Simulate Candidate File Change'}
@@ -415,7 +443,7 @@ export function RolloutGateView({
       {/* Segmented Diff Tabs & Table/Inspector */}
       <section className="space-y-4">
         <div
-          className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+          className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-md w-fit max-w-full"
           role="tablist"
           aria-label="Rollout finding categories"
         >
@@ -487,16 +515,46 @@ export function RolloutGateView({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(360px,0.9fr)] gap-6 items-start">
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.85fr)] gap-6 items-start">
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden min-w-0">
+              {/* Mobile Card View */}
+              <div className="md:hidden divide-y divide-slate-100 text-xs">
+                {currentList.map((f) => {
+                  const active = selectedFinding?.id === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSelectedFindingId(f.id)}
+                      className={`w-full text-left p-4 space-y-1.5 transition-colors ${
+                        active ? 'bg-[#1D4ED8]/[0.06]' : 'hover:bg-slate-50/90'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <SeverityText severity={f.severity} />
+                          <CategoryText category={f.category} />
+                        </div>
+                        <span className="font-mono tabular-nums text-slate-500">:{f.line}</span>
+                      </div>
+                      <div className="font-medium text-slate-900">{f.title}</div>
+                      <div className="text-[11px] font-mono text-slate-500 break-all">
+                        {f.ruleId} · {f.filePath}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block">
+                <table className="w-full text-left border-collapse table-fixed">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-600">
-                      <th className="py-2.5 pl-4 pr-3 whitespace-nowrap">Severity</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Category</th>
+                      <th className="py-2.5 pl-4 pr-2 w-24 whitespace-nowrap">Severity</th>
+                      <th className="py-2.5 px-2 w-28 whitespace-nowrap">Category</th>
                       <th className="py-2.5 px-3">Delta Finding</th>
-                      <th className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">Line</th>
+                      <th className="py-2.5 pl-2 pr-4 w-16 text-right whitespace-nowrap">Line</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
@@ -509,27 +567,27 @@ export function RolloutGateView({
                             active ? 'bg-[#1D4ED8]/[0.06]' : 'hover:bg-slate-50/90'
                           }
                         >
-                          <td className="py-3 pl-4 pr-3 align-top">
+                          <td className="py-3 pl-4 pr-2 align-top">
                             <SeverityText severity={f.severity} />
                           </td>
-                          <td className="py-3 px-3 align-top">
+                          <td className="py-3 px-2 align-top">
                             <CategoryText category={f.category} />
                           </td>
-                          <td className="py-3 px-3 align-top min-w-[200px]">
+                          <td className="py-3 px-3 align-top min-w-0">
                             <button
                               type="button"
                               onClick={() => setSelectedFindingId(f.id)}
                               className="text-left w-full group focus-visible:outline-none focus-visible:underline"
                             >
-                              <div className="font-medium text-slate-900 group-hover:text-[#1D4ED8]">
+                              <div className="font-medium text-slate-900 group-hover:text-[#1D4ED8] leading-snug">
                                 {f.title}
                               </div>
-                              <div className="mt-0.5 text-[11px] font-mono text-slate-500 truncate">
+                              <div className="mt-0.5 text-[11px] font-mono text-slate-500 break-all">
                                 {f.ruleId} · {f.filePath}
                               </div>
                             </button>
                           </td>
-                          <td className="py-3 pl-3 pr-4 align-top text-right font-mono tabular-nums text-slate-500">
+                          <td className="py-3 pl-2 pr-4 align-top text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
                             :{f.line}
                           </td>
                         </tr>
@@ -541,9 +599,9 @@ export function RolloutGateView({
             </div>
 
             {selectedFinding && (
-              <aside className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
+              <aside className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs min-w-0">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <SeverityText severity={selectedFinding.severity} />
                     <span className="text-slate-300" aria-hidden="true">/</span>
                     <span className="font-mono text-slate-600">
@@ -559,7 +617,7 @@ export function RolloutGateView({
                 </div>
 
                 <pre className="p-3 bg-slate-50 border border-slate-200 text-slate-900 rounded-md overflow-x-auto font-mono text-[11px]">
-                  <code>{selectedFinding.snippet}</code>
+                  <code>{selectedFinding.rawLine ?? selectedFinding.snippet}</code>
                 </pre>
 
                 <div>
@@ -574,6 +632,32 @@ export function RolloutGateView({
                   <p className="mt-1 text-slate-600 leading-relaxed">
                     {selectedFinding.remediation}
                   </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <h4 className="font-semibold text-slate-900">Safe Pattern Reference</h4>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyFix(selectedFinding.safeExample)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap"
+                    >
+                      {copiedFix ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          Copy Pattern
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <pre className="p-3 bg-slate-50 border border-slate-200 rounded-md overflow-x-auto font-mono text-[11px] text-slate-800 leading-relaxed">
+                    <code>{selectedFinding.safeExample}</code>
+                  </pre>
                 </div>
               </aside>
             )}

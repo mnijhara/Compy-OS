@@ -23,6 +23,7 @@ export function BrandLogo({
   showWordmark = true,
   className = '',
 }: BrandLogoProps) {
+  const gradId = React.useId();
   return (
     <span className={`inline-flex items-center gap-2.5 whitespace-nowrap ${className}`}>
       <svg
@@ -33,13 +34,13 @@ export function BrandLogo({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="complyOsMarkGrad" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+          <linearGradient id={gradId} x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#1D4ED8" />
             <stop offset="65%" stopColor="#3730A3" />
             <stop offset="100%" stopColor="#0F766E" />
           </linearGradient>
         </defs>
-        <rect x="1.5" y="1.5" width="33" height="33" rx="9" fill="url(#complyOsMarkGrad)" />
+        <rect x="1.5" y="1.5" width="33" height="33" rx="9" fill={`url(#${gradId})`} />
         <rect x="2.25" y="2.25" width="31.5" height="31.5" rx="8.25" stroke="white" strokeOpacity="0.24" strokeWidth="1" />
         {/* Architectural shield + OS frame with precision compliance check */}
         <path

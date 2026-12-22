@@ -3,14 +3,25 @@ import assert from 'node:assert/strict';
 import { runLocalAudit, applySuppressionsToReport, shouldSkipFile } from './analyzer';
 import { evaluateFeatureRollout } from './diff';
 import { DEFAULT_POLICY } from './rules';
-import { exportAuditMarkdown, exportAuditSarif, exportRolloutMarkdown, generateLocalGateHookScript } from './export';
+import {
+  exportAuditJson,
+  exportAuditMarkdown,
+  exportAuditSarif,
+  exportRolloutMarkdown,
+  generateLocalGateHookScript,
+  parseAndValidatePolicyJson,
+} from './export';
 import { SAMPLE_ROLLOUT_PAIRS, SAMPLE_WORKSPACES } from '../data/samples';
 
-test('skips vendor, git, lockfiles, and binary paths', () => {
+test('skips vendor, git, lockfiles, and binary paths without skipping substring matches', () => {
   assert.equal(shouldSkipFile('node_modules/react/index.js'), true);
   assert.equal(shouldSkipFile('.git/config'), true);
+  assert.equal(shouldSkipFile('dist/index.js'), true);
+  assert.equal(shouldSkipFile('packages/web/build/app.js'), true);
   assert.equal(shouldSkipFile('assets/logo.png'), true);
   assert.equal(shouldSkipFile('src/api/billingService.ts'), false);
+  assert.equal(shouldSkipFile('src/rebuild/api.ts'), false);
+  assert.equal(shouldSkipFile('src/distribution/service.ts'), false);
   assert.equal(shouldSkipFile('deploy/k8s-deployment.yaml'), false);
 });
 
@@ -34,6 +45,12 @@ test('detects critical security and disruption findings on Payments Web Portal s
   assert.ok(report.summary.byCategory.disruption >= 4);
   const uniqueIds = new Set(report.findings.map((f) => f.id));
   assert.equal(uniqueIds.size, report.findings.length, 'All finding IDs must be strictly unique');
+
+  // Verify rawLine preserves YAML indentation
+  const replicaFinding = report.findings.find(
+    (f) => f.ruleId === 'REL-003' && f.filePath.endsWith('k8s-deployment.yaml') && f.snippet.includes('replicas: 1')
+  );
+  assert.ok(replicaFinding?.rawLine?.startsWith('  replicas: 1'));
 });
 
 test('detects weak crypto, wildcard CORS, 0.0.0.0/0 ingress, and infinite retry loops', () => {
@@ -93,6 +110,30 @@ test('rollout gate blocks risky v2.14 feature rollout introducing TLS bypass and
   assert.equal(introRules.has('REL-008'), true, 'Expected infinite retry loop introduced');
   assert.ok(diff.resolved.length >= 4, 'Expected several baseline findings resolved');
   assert.equal(diff.filesAdded, 1);
+  assert.ok(diff.reasons.some((r) => r.includes('Rollback guard')));
+});
+
+test('rollout gate enforces requireRollbackGuard even when blockOnNewCritical is false', () => {
+  const baseline = runLocalAudit(
+    [{ path: 'migrations/001_init.sql', content: 'CREATE TABLE users (id INT PRIMARY KEY);' }],
+    { projectName: 'Base', sourceType: 'sample' }
+  );
+  const candidate = runLocalAudit(
+    [
+      { path: 'migrations/001_init.sql', content: 'CREATE TABLE users (id INT PRIMARY KEY);' },
+      { path: 'migrations/002_drop.sql', content: 'DROP TABLE legacy_users;' },
+    ],
+    { projectName: 'Cand', sourceType: 'sample' }
+  );
+
+  const guarded = evaluateFeatureRollout(baseline, candidate, {
+    ...DEFAULT_POLICY,
+    blockOnNewCritical: false,
+    maxTotalCritical: 10,
+    requireRollbackGuard: true,
+  });
+  assert.equal(guarded.verdict, 'block');
+  assert.ok(guarded.reasons.some((r) => r.includes('REL-004')));
 });
 
 test('rollout gate passes hardened v2.15 feature rollout with zero new blocking risks', () => {
@@ -127,7 +168,37 @@ test('disabled rules in local policy are excluded from scans', () => {
   assert.equal(ruleIds.has('REL-002'), false);
 });
 
-test('local exporters generate valid Markdown, SARIF 2.1.0, and local shell gate script', () => {
+test('REL-002 excludes config/scripts by file path and regexLineMatcher skips block/hash comments', () => {
+  const report = runLocalAudit(
+    [
+      { path: 'vite.config.ts', content: "import fs from 'node:fs';\nfs.readFileSync('a.txt');" },
+      { path: 'scripts/gen.ts', content: "import fs from 'node:fs';\nfs.writeFileSync('out.txt', 'hi');" },
+      { path: 'src/app.ts', content: "/*\nconst k = 'sk_live_1234567890abcdef';\n*/\nconst cfg = { origin: true };" },
+      { path: 'infra/net.tf', content: '# allow 0.0.0.0/0 example\ncidr_blocks = ["10.0.0.0/16"]' },
+    ],
+    { projectName: 'Noise Reduction', sourceType: 'sample' }
+  );
+  assert.equal(report.findings.length, 0);
+});
+
+test('SEC-001 detects modern provider token prefixes', () => {
+  const report = runLocalAudit(
+    [
+      {
+        path: 'src/tokens.ts',
+        content: [
+          `const g = '${'AIza'}SyDummyKeyValueForTestingOnly1234567';`,
+          `const s = '${'xoxb'}-1234567890-1234567890-abcdefghijklmnop';`,
+          `const gh = '${'gho'}_1234567890abcdefghij123456';`,
+        ].join('\n'),
+      },
+    ],
+    { projectName: 'Secret Prefixes', sourceType: 'sample' }
+  );
+  assert.equal(report.findings.filter((f) => f.ruleId === 'SEC-001').length, 3);
+});
+
+test('local exporters generate valid Markdown, SARIF 2.1.0, policy-aware shell gate script, and validate policy JSON', () => {
   const report = runLocalAudit(SAMPLE_WORKSPACES[0].files, {
     projectName: 'Export Check',
     sourceType: 'sample',
@@ -149,7 +220,102 @@ test('local exporters generate valid Markdown, SARIF 2.1.0, and local shell gate
   const rolloutMd = exportRolloutMarkdown(diff);
   assert.ok(rolloutMd.includes('BLOCK ROLLOUT'));
 
-  const script = generateLocalGateHookScript(DEFAULT_POLICY);
+  const customPolicy = {
+    ...DEFAULT_POLICY,
+    disabledRuleIds: ['REL-001'],
+    maxTotalCritical: 2,
+  };
+  const script = generateLocalGateHookScript(customPolicy, [
+    {
+      fingerprint: 'fp_test',
+      ruleId: 'SEC-003',
+      filePath: 'src/dev/tls.ts',
+      reason: 'Local dev only',
+      createdAt: new Date().toISOString(),
+    },
+  ]);
   assert.ok(script.includes('#!/usr/bin/env bash'));
   assert.ok(script.includes('Comply OS'));
+  assert.ok(script.includes('git diff --cached --name-only -z'));
+  assert.ok(script.includes('SEC-003:src/dev/tls.ts'));
+  assert.ok(!script.includes('report_hit HIGH_REL REL-001'));
+
+  const parsed = parseAndValidatePolicyJson(JSON.stringify(customPolicy));
+  assert.deepEqual(parsed.disabledRuleIds, ['REL-001']);
+  assert.equal(parsed.maxTotalCritical, 2);
+  assert.throws(() => parseAndValidatePolicyJson('[]'));
+  assert.throws(() => parseAndValidatePolicyJson('not json'));
+
+  const jsonExport = JSON.parse(exportAuditJson(report));
+  assert.equal(jsonExport.tool, 'Comply OS');
+  assert.equal(jsonExport.findings.length, report.findings.length);
+  assert.equal(jsonExport.findings[0].contextBefore, undefined);
+});
+
+test('detects SEC-011 SSRF, SEC-012 path traversal, SEC-013 insecure cookie, REL-009 unbounded Promise.all, and REL-010 cache flush', () => {
+  const report = runLocalAudit(
+    [
+      {
+        path: 'src/api/proxy.ts',
+        content: [
+          'export async function handler(req: any, res: any, redis: any, items: string[]) {',
+          '  const r = await fetch(req.query.targetUrl, { signal: AbortSignal.timeout(2000) });',
+          '  const data = readFileSync(req.params.filePath, "utf8");',
+          '  res.cookie("sid", "abc", { httpOnly: false, secure: true });',
+          '  await Promise.all(items.map((id) => fetch("https://ok.internal/" + id, { signal: AbortSignal.timeout(2000) })));',
+          '  await redis.flushall();',
+          '  return { r, data };',
+          '}',
+        ].join('\n'),
+      },
+    ],
+    { projectName: 'New Rules Test', sourceType: 'sample' }
+  );
+
+  const ruleIds = new Set(report.findings.map((f) => f.ruleId));
+  assert.equal(ruleIds.has('SEC-011'), true, 'Expected SSRF (SEC-011)');
+  assert.equal(ruleIds.has('SEC-012'), true, 'Expected path traversal (SEC-012)');
+  assert.equal(ruleIds.has('SEC-013'), true, 'Expected insecure cookie (SEC-013)');
+  assert.equal(ruleIds.has('REL-009'), true, 'Expected unbounded Promise.all (REL-009)');
+  assert.equal(ruleIds.has('REL-010'), true, 'Expected destructive cache flush (REL-010)');
+});
+
+test('compiles custom policy rules safely, skips invalid regexes, and round-trips through policy JSON', () => {
+  const policyWithCustom = {
+    ...DEFAULT_POLICY,
+    customRules: [
+      {
+        id: 'ORG-001',
+        title: 'Disallow deprecated internal auth v1',
+        category: 'security' as const,
+        severity: 'high' as const,
+        pattern: 'legacy-auth\\.internal/v1',
+        fileExtensions: ['.ts'],
+        remediation: 'Use auth.internal/v2 instead.',
+      },
+      {
+        id: 'ORG-BAD',
+        title: 'Broken regex should be ignored safely',
+        category: 'disruption' as const,
+        severity: 'low' as const,
+        pattern: '[unclosed',
+        remediation: 'Ignore',
+      },
+    ],
+  };
+
+  const report = runLocalAudit(
+    [
+      { path: 'src/auth.ts', content: 'const u = "https://legacy-auth.internal/v1/login";' },
+      { path: 'README.md', content: 'Docs mention legacy-auth.internal/v1' },
+    ],
+    { projectName: 'Custom Rules', sourceType: 'sample', policy: policyWithCustom }
+  );
+  const orgHits = report.findings.filter((f) => f.ruleId === 'ORG-001');
+  assert.equal(orgHits.length, 1);
+  assert.equal(orgHits[0].filePath, 'src/auth.ts');
+
+  const roundTripped = parseAndValidatePolicyJson(JSON.stringify(policyWithCustom));
+  assert.equal(roundTripped.customRules?.length, 1);
+  assert.equal(roundTripped.customRules?.[0].id, 'ORG-001');
 });

@@ -47,7 +47,21 @@ test('auditSecurityHeaders flags missing hardening headers, weak cookies, wildca
 test('auditSecurityHeaders passes hardened header configuration with zero findings', () => {
   const result = auditSecurityHeaders(SAMPLE_HARDENED_HEADERS);
   assert.equal(result.findings.length, 0);
-  assert.ok(result.passedChecks.length >= 6);
+  assert.ok(result.passedChecks.length >= 7);
+  assert.ok(result.passedChecks.some((c) => c.includes('Cross-Origin-Opener-Policy')));
+});
+
+test('auditSecurityHeaders flags HSTS missing includeSubDomains and deprecated X-XSS-Protection', () => {
+  const raw = `Strict-Transport-Security: max-age=31536000
+X-XSS-Protection: 1; mode=block
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=()`;
+  const result = auditSecurityHeaders(raw);
+  const ids = new Set(result.findings.map((f) => f.id));
+  assert.equal(ids.has('hdr-hsts-subdomains'), true);
+  assert.equal(ids.has('hdr-xxss-deprecated'), true);
 });
 
 test('auditSecurityHeaders handles empty input cleanly', () => {

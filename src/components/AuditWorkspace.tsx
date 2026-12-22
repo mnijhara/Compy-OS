@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -14,13 +14,16 @@ import type {
   AuditReport,
   FindingCategory,
   FindingSeverity,
+  SkippedFileInfo,
 } from '../engine/types';
-import { exportAuditMarkdown, exportAuditSarif } from '../engine/export';
+import { exportAuditJson, exportAuditMarkdown, exportAuditSarif } from '../engine/export';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText } from './SeverityLabel';
 
 interface AuditWorkspaceProps {
   report: AuditReport;
+  skippedInfo?: { count: number; files: SkippedFileInfo[] } | null;
+  onDismissSkippedInfo?: () => void;
   onOpenIntake: () => void;
   onSuppressFinding: (finding: AuditFinding, reason: string) => void;
   onRestoreFinding: (fingerprint: string) => void;
@@ -28,11 +31,14 @@ interface AuditWorkspaceProps {
 
 export function AuditWorkspace({
   report,
+  skippedInfo,
+  onDismissSkippedInfo,
   onOpenIntake,
   onSuppressFinding,
   onRestoreFinding,
 }: AuditWorkspaceProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [categoryFilter, setCategoryFilter] = useState<'all' | FindingCategory>('all');
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all');
   const [showSuppressed, setShowSuppressed] = useState(false);
@@ -43,6 +49,7 @@ export function AuditWorkspace({
   const [suppressError, setSuppressError] = useState<string | null>(null);
   const [showSuppressForm, setShowSuppressForm] = useState(false);
   const [copiedFix, setCopiedFix] = useState(false);
+  const [showSkippedDetails, setShowSkippedDetails] = useState(false);
 
   const filteredFindings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -68,6 +75,36 @@ export function AuditWorkspace({
     );
   }, [filteredFindings, selectedId]);
 
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if ((e.key === 'j' || e.key === 'k') && filteredFindings.length > 0) {
+        e.preventDefault();
+        const curIdx = filteredFindings.findIndex((f) => f.id === selectedFinding?.id);
+        const nextIdx =
+          e.key === 'j'
+            ? (curIdx + 1) % filteredFindings.length
+            : (curIdx - 1 + filteredFindings.length) % filteredFindings.length;
+        setSelectedId(filteredFindings[nextIdx].id);
+        setShowSuppressForm(false);
+        setSuppressError(null);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [filteredFindings, selectedFinding]);
+
   function handleCopyFix(code: string) {
     navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedFix(true);
@@ -92,6 +129,46 @@ export function AuditWorkspace({
 
   return (
     <div className="space-y-6">
+      {skippedInfo && skippedInfo.count > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-lg px-4 py-3 text-xs text-amber-950 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Skipped <strong className="font-mono">{skippedInfo.count}</strong> file(s) during local intake (ignored folders, binaries, &gt; 512 KB, or 400-file cap).
+            </span>
+            <div className="flex items-center gap-3">
+              {skippedInfo.files.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowSkippedDetails((v) => !v)}
+                  className="font-medium text-[#B45309] hover:text-amber-900 whitespace-nowrap"
+                >
+                  {showSkippedDetails ? 'Hide list' : 'View skipped'}
+                </button>
+              )}
+              {onDismissSkippedInfo && (
+                <button
+                  type="button"
+                  onClick={onDismissSkippedInfo}
+                  className="text-amber-700 hover:text-amber-950 whitespace-nowrap"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          </div>
+          {showSkippedDetails && skippedInfo.files.length > 0 && (
+            <ul className="max-h-36 overflow-y-auto bg-white/80 border border-amber-200/80 rounded p-2.5 space-y-1 font-mono text-[11px] text-slate-700">
+              {skippedInfo.files.map((item, idx) => (
+                <li key={`${item.path}-${idx}`} className="flex items-center justify-between gap-3">
+                  <span className="truncate">{item.path}</span>
+                  <span className="text-slate-500 shrink-0">{item.reason}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Top Workspace Header & Summary Metrics */}
       <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-6 py-5 bg-gradient-to-r from-[#F3F7FF] via-white to-[#F0FDFA] border-b border-slate-200/80">
@@ -124,6 +201,20 @@ export function AuditWorkspace({
             >
               <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
               Export Markdown
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerLocalDownload(
+                  `${slug}-audit.json`,
+                  exportAuditJson(report),
+                  'application/json'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5 text-[#4338CA]" aria-hidden="true" />
+              Export JSON
             </button>
             <button
               type="button"
@@ -270,11 +361,12 @@ export function AuditWorkspace({
               Search findings by rule, file, or code snippet
             </label>
             <input
+              ref={searchInputRef}
               id="finding-search"
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by file, rule ID, or code..."
+              placeholder="Filter by file, rule ID, or code... (/)"
               className="w-full pl-9 pr-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
             />
           </div>
@@ -532,7 +624,7 @@ export function AuditWorkspace({
                         {selectedFinding.line}
                       </span>
                       <span className="whitespace-pre font-medium">
-                        {selectedFinding.snippet}
+                        {selectedFinding.rawLine ?? selectedFinding.snippet}
                       </span>
                     </div>
                     {selectedFinding.contextAfter.map((lineText, idx) => {

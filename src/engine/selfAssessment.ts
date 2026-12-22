@@ -88,7 +88,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Confirm every state-changing and data-reading route enforces tenant ownership and role checks on the server rather than relying on hidden UI controls.',
     remediationGuidance:
       'Use deny-by-default authorization middleware verifying the authenticated principal owns the requested record before reading or mutating data.',
-    relatedRuleIds: ['SEC-008'],
+    relatedRuleIds: ['SEC-008', 'SEC-011', 'SEC-012'],
   },
   {
     id: 'CHK-02',
@@ -143,7 +143,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify session cookies set HttpOnly, Secure, and SameSite attributes, enforce idle/absolute expiration, and invalidate tokens on sign-out or password reset.',
     remediationGuidance:
       'Set HttpOnly, Secure, and SameSite=Lax/Strict on session cookies and rotate session identifiers upon authentication state changes.',
-    relatedRuleIds: ['SEC-007'],
+    relatedRuleIds: ['SEC-007', 'SEC-013'],
   },
   {
     id: 'CHK-07',
@@ -165,7 +165,7 @@ export const SECURITY_REVIEW_CONTROLS: SecurityReviewControl[] = [
       'Verify external HTTP calls define explicit timeouts, queries enforce pagination limits, async I/O replaces sync blocking, and retries use bounded backoff.',
     remediationGuidance:
       'Attach AbortSignal.timeout(ms) on outbound requests, cap LIMIT/take sizes, use fs/promises, and implement max retry counts with jittered backoff.',
-    relatedRuleIds: ['REL-001', 'REL-002', 'REL-005', 'REL-008'],
+    relatedRuleIds: ['REL-001', 'REL-002', 'REL-005', 'REL-008', 'REL-009', 'REL-010'],
   },
   {
     id: 'CHK-09',
@@ -267,8 +267,20 @@ export function auditSecurityHeaders(rawHeaders: string): HeaderAuditResult {
         remediation: 'Increase max-age to at least 15552000 seconds (ideally 31536000) and includeSubDomains.',
         recommendedHeader: 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload',
       });
+    } else if (!/includeSubDomains/i.test(hsts)) {
+      findings.push({
+        id: 'hdr-hsts-subdomains',
+        header: 'Strict-Transport-Security',
+        severity: 'low',
+        status: 'weak',
+        title: 'HSTS omits includeSubDomains directive',
+        observed: hsts,
+        impact: 'Subdomains may still be reachable over plaintext HTTP before redirects occur.',
+        remediation: 'Add includeSubDomains to protect every subdomain under this origin.',
+        recommendedHeader: 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload',
+      });
     } else {
-      passedChecks.push('HSTS enforced with strong max-age');
+      passedChecks.push('HSTS enforced with strong max-age and includeSubDomains');
     }
   }
 
@@ -434,6 +446,26 @@ export function auditSecurityHeaders(rawHeaders: string): HeaderAuditResult {
       remediation: 'Disable X-Powered-By (e.g., app.disable("x-powered-by") in Express).',
       recommendedHeader: '(Remove X-Powered-By header)',
     });
+  }
+
+  // 8b. Deprecated X-XSS-Protection and modern Cross-Origin-Opener-Policy
+  const xxss = getFirst('x-xss-protection');
+  if (xxss && /^1\b/.test(xxss.trim())) {
+    findings.push({
+      id: 'hdr-xxss-deprecated',
+      header: 'X-XSS-Protection',
+      severity: 'low',
+      status: 'weak',
+      title: 'Deprecated X-XSS-Protection header enabled',
+      observed: xxss,
+      impact: 'Legacy browser XSS auditors can introduce cross-site leak side channels in older engines.',
+      remediation: 'Disable the legacy filter (X-XSS-Protection: 0) or remove it and enforce a strict Content-Security-Policy.',
+      recommendedHeader: 'X-XSS-Protection: 0',
+    });
+  }
+  const coop = getFirst('cross-origin-opener-policy');
+  if (coop && /^same-origin/i.test(coop.trim())) {
+    passedChecks.push(`Cross-Origin-Opener-Policy isolated (${coop})`);
   }
 
   // 9. Set-Cookie defensive flags

@@ -1,29 +1,67 @@
-import type { AuditPolicy, AuditRule, LocalFile, RuleMatch } from './types';
+import type {
+  AuditPolicy,
+  AuditRule,
+  CustomRuleDefinition,
+  LocalFile,
+  RuleMatch,
+} from './types';
+
+const HASH_COMMENT_EXTS = ['.py', '.sh', '.yaml', '.yml', '.tf', '.conf', '.env'];
+
+function isHashCommentFile(filePath: string): boolean {
+  const lower = filePath.toLowerCase();
+  return HASH_COMMENT_EXTS.some((ext) => lower.endsWith(ext));
+}
 
 function regexLineMatcher(
   pattern: RegExp,
   options?: {
     excludeLine?: RegExp;
     excludeFile?: RegExp;
+    excludeFilePath?: RegExp;
+    requireFileContent?: RegExp;
     detail?: (match: RegExpExecArray, line: string) => string;
   }
 ): (file: LocalFile, lines: string[]) => RuleMatch[] {
   return (file, lines) => {
+    if (options?.excludeFilePath && options.excludeFilePath.test(file.path)) {
+      return [];
+    }
     if (options?.excludeFile && options.excludeFile.test(file.content)) {
       return [];
     }
+    if (options?.requireFileContent && !options.requireFileContent.test(file.content)) {
+      return [];
+    }
     const results: RuleMatch[] = [];
+    const hashComments = isHashCommentFile(file.path);
+    let inBlockComment = false;
+
     for (let i = 0; i < lines.length; i++) {
       const rawLine = lines[i];
       const trimmed = rawLine.trim();
-      // Ignore pure single-line comments unless scanning config/env/sql
-      if (
-        trimmed.startsWith('//') ||
-        trimmed.startsWith('* ') ||
-        trimmed.startsWith('/*')
-      ) {
+
+      // Track /* ... */ block comments for C-style / JS / TS / SQL files
+      if (!hashComments) {
+        if (inBlockComment) {
+          if (trimmed.includes('*/')) {
+            inBlockComment = false;
+          }
+          continue;
+        }
+        if (trimmed.startsWith('/*')) {
+          if (!trimmed.includes('*/')) {
+            inBlockComment = true;
+          }
+          continue;
+        }
+        if (trimmed.startsWith('//') || trimmed.startsWith('* ')) {
+          continue;
+        }
+      } else if (trimmed.startsWith('#')) {
         continue;
       }
+
       if (options?.excludeLine && options.excludeLine.test(rawLine)) {
         continue;
       }
@@ -61,7 +99,7 @@ export const BUILTIN_RULES: AuditRule[] = [
       'Move credentials into a local secrets manager or runtime environment variables loaded at startup, and rotate any exposed token immediately.',
     safeExample: `const signingSecret = process.env.JWT_SIGNING_SECRET;\nif (!signingSecret) {\n  throw new Error('JWT_SIGNING_SECRET must be set');\n}`,
     match: regexLineMatcher(
-      /(?:(?:api[_-]?key|secret[_-]?key|jwt[_-]?secret|client[_-]?secret|auth[_-]?token|db[_-]?password|private[_-]?key)\s*[:=]\s*['"`][A-Za-z0-9_\-/.+=]{12,}['"`]|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/i,
+      /(?:(?:api[_-]?key|secret[_-]?key|jwt[_-]?secret|client[_-]?secret|auth[_-]?token|db[_-]?password|private[_-]?key)\s*[:=]\s*['"`][A-Za-z0-9_\-/.+=]{12,}['"`]|(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[0-9A-Za-z-]{10,}|npm_[A-Za-z0-9]{20,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)/i,
       {
         excludeLine: /(?:MY_|YOUR_|EXAMPLE|PLACEHOLDER|CHANGEME|process\.env|import\.meta\.env|\$\{)/i,
       }
@@ -173,6 +211,7 @@ export const BUILTIN_RULES: AuditRule[] = [
       /(?:Access-Control-Allow-Origin['"]?\s*[:=,]\s*['"]\*['"]|origin\s*:\s*(?:true|['"]\*['"]))/,
       {
         excludeLine: /ALLOWED_ORIGINS/i,
+        requireFileContent: /(?:Access-Control-Allow-Origin|\bcors\b|credentials\s*:)/i,
       }
     ),
   },
@@ -233,6 +272,7 @@ export const BUILTIN_RULES: AuditRule[] = [
       const results: RuleMatch[] = [];
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        if (line.trim().startsWith('#')) continue;
         if (/curl\s+[^|\n]*\|\s*(?:ba)?sh\b|wget\s+[^|\n]*\|\s*(?:ba)?sh\b/i.test(line)) {
           results.push({
             line: i + 1,
@@ -336,7 +376,7 @@ export const BUILTIN_RULES: AuditRule[] = [
     match: regexLineMatcher(
       /\b(?:readFileSync|writeFileSync|appendFileSync|readdirSync|execSync|spawnSync)\s*\(/,
       {
-        excludeLine: /(?:vite\.config|config\.ts|scripts\/)/i,
+        excludeFilePath: /(?:^|\/)(?:vite\.config\.|webpack\.config\.|rollup\.config\.|scripts\/)/i,
       }
     ),
   },
@@ -426,6 +466,8 @@ export const BUILTIN_RULES: AuditRule[] = [
       const results: RuleMatch[] = [];
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('#') || trimmed.startsWith('--')) continue;
         if (/\bSELECT\s+\*\s+FROM\b/i.test(line)) {
           const windowText = lines.slice(i, Math.min(lines.length, i + 4)).join(' ');
           if (!/\bLIMIT\b/i.test(windowText)) {
@@ -502,6 +544,8 @@ export const BUILTIN_RULES: AuditRule[] = [
     match: (file, lines) => {
       const results: RuleMatch[] = [];
       for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('#')) continue;
         if (/while\s*\(\s*(?:true|1)\s*\)/.test(lines[i])) {
           const windowText = lines.slice(i, Math.min(lines.length, i + 10)).join('\n');
           if (/(?:fetch|axios|retry|request|connect|query)/i.test(windowText) && !/(?:maxRetries|maxAttempts|backoff|circuit)/i.test(windowText)) {
@@ -517,7 +561,165 @@ export const BUILTIN_RULES: AuditRule[] = [
       return results;
     },
   },
+  {
+    id: 'SEC-011',
+    title: 'Potential SSRF via unvalidated request URL',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-918',
+    summary:
+      'Passing request parameters directly into outbound HTTP calls (fetch/axios) allows attackers to target cloud metadata services or internal VPC endpoints.',
+    blastRadius:
+      'Exfiltration of cloud IAM credentials, internal microservice probing, and bypass of network perimeter controls.',
+    remediation:
+      'Validate target URLs against an explicit hostname allowlist, enforce https:, and block private/link-local IP ranges before issuing the request.',
+    safeExample: `const parsed = new URL(rawUrl);\nif (!ALLOWED_HOSTS.has(parsed.hostname)) throw new Error('Host not allowed');\nconst res = await fetch(parsed, { signal: AbortSignal.timeout(4000) });`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /\b(?:fetch|axios\.(?:get|post|put|delete|request))\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:query|body|params)|params\.|ctx\.(?:query|request\.body))/i
+    ),
+  },
+  {
+    id: 'SEC-012',
+    title: 'Potential path traversal with user-controlled input',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-22',
+    summary:
+      'Constructing filesystem paths directly from request inputs enables directory traversal sequences (../) to read or overwrite sensitive host files.',
+    blastRadius:
+      'Unauthorized disclosure of environment secrets, TLS private keys, source code, or arbitrary file overwrite inside containers.',
+    remediation:
+      'Resolve the target path relative to an allowlisted root directory and verify the resolved path starts with that root prefix before accessing disk.',
+    safeExample: `const resolved = path.resolve(SAFE_ROOT, path.basename(userFile));\nif (!resolved.startsWith(SAFE_ROOT + path.sep)) throw new Error('Invalid path');`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: regexLineMatcher(
+      /\b(?:readFile|readFileSync|createReadStream|sendFile|writeFile|writeFileSync)\s*\([^)\n]*(?:req\.(?:query|body|params)|request\.(?:query|body|params))/i
+    ),
+  },
+  {
+    id: 'SEC-013',
+    title: 'Cookie set with insecure client-side or plaintext options',
+    category: 'security',
+    severity: 'medium',
+    cweOrPattern: 'CWE-614 / CWE-1004',
+    summary:
+      'Setting session or authentication cookies with httpOnly: false or secure: false exposes credentials to JavaScript theft or plaintext HTTP interception.',
+    blastRadius:
+      'Session hijacking via XSS or passive network interception on downgraded connections.',
+    remediation:
+      'Configure httpOnly: true, secure: true, and sameSite: "lax" (or "strict") on all session and auth cookies.',
+    safeExample: `res.cookie('session_id', token, {\n  httpOnly: true,\n  secure: true,\n  sameSite: 'lax',\n});`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: (_file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+        if (/\bres\.cookie\s*\(/.test(line)) {
+          const windowText = lines.slice(i, Math.min(lines.length, i + 7)).join('\n');
+          if (/httpOnly\s*:\s*false|secure\s*:\s*false/i.test(windowText)) {
+            results.push({
+              line: i + 1,
+              column: Math.max(1, line.indexOf('res.cookie') + 1),
+              snippet: trimmed.slice(0, 180),
+              detail: 'Cookie explicitly disables httpOnly or secure protection.',
+            });
+          }
+        }
+      }
+      return results;
+    },
+  },
+  {
+    id: 'REL-009',
+    title: 'Unbounded Promise.all fan-out over dynamic array',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Concurrency Stampede',
+    summary:
+      'Launching an unbounded Promise.all(items.map(...)) against upstream APIs or databases saturates connection pools and triggers rate-limit storms as list size grows.',
+    blastRadius:
+      'Sudden latency spikes, 429/503 cascading failures, and database connection exhaustion during peak traffic or batch jobs.',
+    remediation:
+      'Bound concurrency using p-limit, a worker queue, or chunked sequential batches (e.g., max 5–10 in flight).',
+    safeExample: `import pLimit from 'p-limit';\nconst limit = pLimit(5);\nconst results = await Promise.all(items.map((item) => limit(() => fetchItem(item))));`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+    match: (_file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+        if (/Promise\.all\s*\(\s*[\w.]+\.map\s*\(/.test(line)) {
+          const windowText = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 6)).join('\n');
+          if (/(?:fetch|axios|query|execute|sendMail|publish)/i.test(windowText) && !/(?:pLimit|limit\(|chunk|batch|slice\()/i.test(windowText)) {
+            results.push({
+              line: i + 1,
+              column: Math.max(1, line.indexOf('Promise.all') + 1),
+              snippet: trimmed.slice(0, 180),
+              detail: 'Unbounded parallel fan-out of network or database calls without concurrency cap.',
+            });
+          }
+        }
+      }
+      return results;
+    },
+  },
+  {
+    id: 'REL-010',
+    title: 'Destructive global cache flush command in runtime code',
+    category: 'disruption',
+    severity: 'high',
+    cweOrPattern: 'Cache Stampede Outage',
+    summary:
+      'Executing flushall() or flushdb() wipes shared production caches instantaneously, routing 100% of read traffic straight to primary databases.',
+    blastRadius:
+      'Immediate database saturation, thundering-herd timeouts, and multi-minute outage recovery across all tenant endpoints.',
+    remediation:
+      'Invalidate only targeted keys by namespace prefix or versioned cache keys instead of flushing the entire cache cluster.',
+    safeExample: `// Prefer versioned keys or targeted deletion\nawait redis.del(\`tenant:\${tenantId}:profile:v\${schemaVersion}\`);`,
+    fileExtensions: ['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb'],
+    match: regexLineMatcher(/\b(?:flushall|flushdb)\s*\(\s*\)/i),
+  },
 ];
+
+const MAX_CUSTOM_PATTERN_LENGTH = 240;
+
+export function compileCustomRules(customRules: CustomRuleDefinition[] = []): AuditRule[] {
+  const compiled: AuditRule[] = [];
+  for (const def of customRules) {
+    if (!def.id.trim() || !def.pattern.trim() || def.pattern.length > MAX_CUSTOM_PATTERN_LENGTH) {
+      continue;
+    }
+    let re: RegExp;
+    try {
+      re = new RegExp(def.pattern, def.caseInsensitive === false ? 'g' : 'gi');
+    } catch {
+      continue;
+    }
+    const extensions = def.fileExtensions
+      ?.map((ext) => ext.trim().toLowerCase())
+      .filter(Boolean)
+      .map((ext) => (ext.startsWith('.') ? ext : `.${ext}`));
+
+    compiled.push({
+      id: def.id.trim(),
+      title: def.title.trim() || def.id.trim(),
+      category: def.category,
+      severity: def.severity,
+      cweOrPattern: def.cweOrPattern?.trim() || 'Custom Policy Rule',
+      summary: `Custom local policy rule matching pattern /${def.pattern}/.`,
+      blastRadius: 'Flagged by your organization’s local Comply OS custom rulepack.',
+      remediation: def.remediation.trim() || 'Review and refactor this line to satisfy your local policy.',
+      safeExample: `// Satisfy custom rule ${def.id.trim()}\n// Remove or guard the matched pattern before rollout.`,
+      fileExtensions: extensions && extensions.length > 0 ? extensions : undefined,
+      match: regexLineMatcher(re),
+    });
+  }
+  return compiled;
+}
 
 export const DEFAULT_POLICY: AuditPolicy = {
   disabledRuleIds: [],
@@ -527,4 +729,5 @@ export const DEFAULT_POLICY: AuditPolicy = {
   maxTotalCritical: 0,
   maxTotalHigh: 5,
   requireRollbackGuard: true,
+  customRules: [],
 };

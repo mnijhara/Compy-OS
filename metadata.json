@@ -1,6 +1,6 @@
 {
-  "name": "LocalGate",
+  "name": "Comply OS",
   "description": "Local-first proactive security and service-disruption audit console for existing web systems and feature rollouts.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

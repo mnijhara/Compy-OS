@@ -1,4 +1,4 @@
-import { BUILTIN_RULES, DEFAULT_POLICY } from './rules';
+import { BUILTIN_RULES, DEFAULT_POLICY, compileCustomRules } from './rules';
 import type {
   AuditFinding,
   AuditPolicy,
@@ -11,17 +11,20 @@ import type {
   SuppressionEntry,
 } from './types';
 
-const IGNORED_PATH_SEGMENTS = [
-  'node_modules/',
-  '.git/',
-  'dist/',
-  'build/',
-  '.next/',
-  'coverage/',
+const IGNORED_DIRECTORIES = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.next',
+  'coverage',
+]);
+
+const IGNORED_FILENAMES = new Set([
   'package-lock.json',
   'yarn.lock',
   'pnpm-lock.yaml',
-];
+]);
 
 const BINARY_EXTENSIONS = [
   '.png',
@@ -54,11 +57,21 @@ export const SEVERITY_ORDER: Record<FindingSeverity, number> = {
 
 export function shouldSkipFile(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, '/').toLowerCase();
-  if (IGNORED_PATH_SEGMENTS.some((seg) => normalized.includes(seg))) {
+  const segments = normalized.split('/').filter(Boolean);
+  if (segments.length === 0) return false;
+  const isTrailingSlash = normalized.endsWith('/');
+  const dirSegments = isTrailingSlash ? segments : segments.slice(0, -1);
+  if (dirSegments.some((seg) => IGNORED_DIRECTORIES.has(seg))) {
     return true;
   }
-  if (BINARY_EXTENSIONS.some((ext) => normalized.endsWith(ext))) {
-    return true;
+  if (!isTrailingSlash) {
+    const fileName = segments[segments.length - 1];
+    if (IGNORED_FILENAMES.has(fileName)) {
+      return true;
+    }
+    if (BINARY_EXTENSIONS.some((ext) => fileName.endsWith(ext))) {
+      return true;
+    }
   }
   return false;
 }
@@ -118,7 +131,8 @@ export function runLocalAudit(
   const start = Date.now();
   const policy = options.policy ?? DEFAULT_POLICY;
   const suppressions = options.suppressions ?? [];
-  const rules = (options.rules ?? BUILTIN_RULES).filter(
+  const customRules = options.rules ? [] : compileCustomRules(policy.customRules);
+  const rules = [...(options.rules ?? BUILTIN_RULES), ...customRules].filter(
     (rule) => !policy.disabledRuleIds.includes(rule.id)
   );
 
@@ -170,6 +184,7 @@ export function runLocalAudit(
           line: m.line,
           column: m.column,
           snippet: m.snippet,
+          rawLine: lines[lineIdx] ?? m.snippet,
           contextBefore,
           contextAfter,
           summary: rule.summary,

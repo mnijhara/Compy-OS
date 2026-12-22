@@ -1,17 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
+  Copy,
+  Download,
   FolderOpen,
   GitCompare,
   Lock,
   Terminal,
 } from 'lucide-react';
 import { runLocalAudit } from '../engine/analyzer';
+import { BUILTIN_RULES } from '../engine/rules';
 import { SAMPLE_WORKSPACES } from '../data/samples';
 import type { AuditReport, LocalFile } from '../engine/types';
+import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText } from './SeverityLabel';
 import { BrandLogo } from './BrandLogo';
+import HERO_IMG from '../assets/images/hero_local_fortress_1797312104897.jpg';
+import ROLLOUT_IMG from '../assets/images/card_rollout_gate_1797312104778.jpg';
+import VAULT_IMG from '../assets/images/card_local_vault_1797312105212.jpg';
 
 interface LandingPageProps {
   onLaunchConsole: (
@@ -24,10 +32,6 @@ interface LandingPageProps {
     files: LocalFile[];
   }) => void;
 }
-
-const HERO_IMG = '/src/assets/images/hero_local_fortress_1797312104897.jpg';
-const ROLLOUT_IMG = '/src/assets/images/card_rollout_gate_1797312104778.jpg';
-const VAULT_IMG = '/src/assets/images/card_local_vault_1797312105212.jpg';
 
 const RISKY_SNIPPET = `import https from 'node:https';
 const agent = new https.Agent({ rejectUnauthorized: false });
@@ -66,6 +70,7 @@ export function LandingPage({
   const [briefingFocus, setBriefingFocus] = useState('Feature Rollout Disruption Gates');
   const [briefingError, setBriefingError] = useState<string | null>(null);
   const [briefingSubmitted, setBriefingSubmitted] = useState(false);
+  const [briefingCopied, setBriefingCopied] = useState(false);
 
   const previewSample = SAMPLE_WORKSPACES[previewSampleIdx];
 
@@ -89,6 +94,18 @@ export function LandingPage({
     );
   }, [sandboxCode, sandboxPath]);
 
+  const briefingSummaryMarkdown = useMemo(() => {
+    return [
+      '# Comply OS Private CISO Briefing Brief',
+      '',
+      `- **Contact:** ${briefingEmail.trim()}`,
+      `- **Organization Scale:** ${briefingOrgSize}`,
+      `- **Primary Initiative:** ${briefingFocus}`,
+      `- **Prepared On:** ${new Date().toISOString()}`,
+      '- **Note:** Generated locally on-device (0 bytes transmitted to external servers).',
+    ].join('\n');
+  }, [briefingEmail, briefingOrgSize, briefingFocus]);
+
   function handleBriefingSubmit(e: React.FormEvent) {
     e.preventDefault();
     const email = briefingEmail.trim();
@@ -96,8 +113,32 @@ export function LandingPage({
       setBriefingError('Enter a valid corporate email address (e.g. ciso@company.com).');
       return;
     }
+    try {
+      const storageKey = 'comply_os_briefing_notes_v1';
+      const existingRaw = localStorage.getItem(storageKey);
+      const existing = existingRaw ? (JSON.parse(existingRaw) as unknown[]) : [];
+      const next = [
+        {
+          email,
+          orgSize: briefingOrgSize,
+          focus: briefingFocus,
+          createdAt: new Date().toISOString(),
+        },
+        ...(Array.isArray(existing) ? existing.slice(0, 9) : []),
+      ];
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
     setBriefingError(null);
+    setBriefingCopied(false);
     setBriefingSubmitted(true);
+  }
+
+  function handleCopyBriefing() {
+    navigator.clipboard?.writeText(briefingSummaryMarkdown).catch(() => {});
+    setBriefingCopied(true);
+    setTimeout(() => setBriefingCopied(false), 1800);
   }
 
   return (
@@ -250,10 +291,11 @@ export function LandingPage({
               <div className="p-6 bg-gradient-to-br from-[#EFF6FF]/75 to-white">
                 <p className="text-xs font-medium text-[#1E40AF]">Deterministic Coverage</p>
                 <p className="mt-1.5 text-3xl font-bold font-mono tabular-nums text-[#0F172A]">
-                  18 Rules
+                  {BUILTIN_RULES.length} Rules
                 </p>
                 <p className="mt-1 text-xs text-slate-600">
-                  10 breach vectors · 8 outage hazards
+                  {BUILTIN_RULES.filter((r) => r.category === 'security').length} breach vectors ·{' '}
+                  {BUILTIN_RULES.filter((r) => r.category === 'disruption').length} outage hazards
                 </p>
               </div>
               <div className="p-6 bg-gradient-to-br from-[#ECFDF5]/80 to-white">
@@ -357,15 +399,15 @@ export function LandingPage({
                       .map((finding) => (
                       <div
                         key={finding.id}
-                        className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-xs"
                       >
-                        <div className="min-w-0 flex items-center gap-3">
+                        <div className="min-w-0 flex items-start sm:items-center gap-2.5">
                           <SeverityText severity={finding.severity} />
-                          <span className="font-medium text-slate-800 truncate">
+                          <span className="font-medium text-slate-800 leading-snug">
                             {finding.title}
                           </span>
                         </div>
-                        <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                        <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0 pl-5 sm:pl-0">
                           {finding.filePath}:{finding.line}
                         </span>
                       </div>
@@ -500,7 +542,7 @@ export function LandingPage({
                         <td className="py-2.5 pl-4 pr-3 font-medium text-slate-900">
                           Cascading Upstream Hangs
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[#0F766E] font-medium">
+                        <td className="py-2.5 px-3 font-mono text-[#0F766E] font-medium whitespace-nowrap">
                           REL-001
                         </td>
                         <td className="py-2.5 pl-3 pr-4 text-slate-600">
@@ -511,7 +553,7 @@ export function LandingPage({
                         <td className="py-2.5 pl-4 pr-3 font-medium text-slate-900">
                           Irreversible Rollout Breakage
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[#DC2626] font-medium">
+                        <td className="py-2.5 px-3 font-mono text-[#DC2626] font-medium whitespace-nowrap">
                           REL-004
                         </td>
                         <td className="py-2.5 pl-3 pr-4 text-slate-600">
@@ -522,7 +564,7 @@ export function LandingPage({
                         <td className="py-2.5 pl-4 pr-3 font-medium text-slate-900">
                           Self-Inflicted Retry Storms
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[#C2410C] font-medium">
+                        <td className="py-2.5 px-3 font-mono text-[#C2410C] font-medium whitespace-nowrap">
                           REL-008
                         </td>
                         <td className="py-2.5 pl-3 pr-4 text-slate-600">
@@ -533,7 +575,7 @@ export function LandingPage({
                         <td className="py-2.5 pl-4 pr-3 font-medium text-slate-900">
                           Credential &amp; TLS Compromise
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[#1D4ED8] font-medium">
+                        <td className="py-2.5 px-3 font-mono text-[#1D4ED8] font-medium whitespace-nowrap">
                           SEC-001 / 003
                         </td>
                         <td className="py-2.5 pl-3 pr-4 text-slate-600">
@@ -751,30 +793,61 @@ export function LandingPage({
                   <div className="py-4 text-center space-y-3">
                     <CheckCircle2 className="h-9 w-9 mx-auto text-[#16A34A]" aria-hidden="true" />
                     <h3 className="text-base font-semibold text-slate-900">
-                      Private Briefing Request Recorded
+                      Briefing Draft Saved Locally
                     </h3>
                     <p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed">
-                      Prepared briefing note for <span className="font-mono text-slate-800">{briefingEmail}</span> ({briefingOrgSize} · {briefingFocus}). Meanwhile, you can run full local audits immediately in the console.
+                      Because Comply OS runs 100% locally with zero backend, this brief for <span className="font-mono text-slate-800">{briefingEmail}</span> ({briefingOrgSize} · {briefingFocus}) was saved to your browser&apos;s local storage—nothing was sent over the network. Copy or download it to share with your team.
                     </p>
-                    <div className="pt-2 flex items-center justify-center gap-3">
+                    <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyBriefing}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                      >
+                        {briefingCopied ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            Copy Brief
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerLocalDownload(
+                            'comply-os-ciso-brief.md',
+                            briefingSummaryMarkdown,
+                            'text/markdown'
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Download .md
+                      </button>
                       <button
                         type="button"
                         onClick={() => onLaunchConsole('workspace')}
                         className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
                       >
-                        Enter Audit Console
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBriefingSubmitted(false);
-                          setBriefingEmail('');
-                        }}
-                        className="px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
-                      >
-                        Submit Another
+                        Enter Console
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBriefingSubmitted(false);
+                        setBriefingEmail('');
+                      }}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                    >
+                      Prepare Another Draft
+                    </button>
                   </div>
                 ) : (
                   <form onSubmit={handleBriefingSubmit} noValidate className="space-y-4">

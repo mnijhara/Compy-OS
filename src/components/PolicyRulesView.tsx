@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import { Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { BUILTIN_RULES, DEFAULT_POLICY } from '../engine/rules';
-import type { AuditPolicy, FindingCategory, SuppressionEntry } from '../engine/types';
+import type {
+  AuditPolicy,
+  CustomRuleDefinition,
+  FindingCategory,
+  FindingSeverity,
+  SuppressionEntry,
+} from '../engine/types';
 import { CategoryText, SeverityText } from './SeverityLabel';
 
 interface PolicyRulesViewProps {
@@ -19,6 +25,108 @@ export function PolicyRulesView({
 }: PolicyRulesViewProps) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | FindingCategory>('all');
+
+  // Custom local policy rule builder state
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customId, setCustomId] = useState('ORG-001');
+  const [customTitle, setCustomTitle] = useState('');
+  const [customCategory, setCustomCategory] = useState<FindingCategory>('security');
+  const [customSeverity, setCustomSeverity] = useState<FindingSeverity>('high');
+  const [customPattern, setCustomPattern] = useState('');
+  const [customExts, setCustomExts] = useState('.ts,.tsx,.js,.jsx');
+  const [customRemediation, setCustomRemediation] = useState('');
+  const [customTestLine, setCustomTestLine] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
+
+  const customRules = policy.customRules ?? [];
+
+  const livePatternPreview = useMemo(() => {
+    const pat = customPattern.trim();
+    if (!pat) return { valid: true as const, matched: false, message: '' };
+    if (pat.length > 240) {
+      return { valid: false as const, matched: false, message: 'Pattern exceeds 240-character limit.' };
+    }
+    try {
+      const re = new RegExp(pat, 'gi');
+      if (!customTestLine.trim()) {
+        return { valid: true as const, matched: false, message: 'Valid regex.' };
+      }
+      const matched = re.test(customTestLine);
+      return {
+        valid: true as const,
+        matched,
+        message: matched ? 'Matches test line.' : 'Does not match test line.',
+      };
+    } catch (err) {
+      return {
+        valid: false as const,
+        matched: false,
+        message: err instanceof Error ? err.message : 'Invalid regular expression.',
+      };
+    }
+  }, [customPattern, customTestLine]);
+
+  function handleAddCustomRule(e: React.FormEvent) {
+    e.preventDefault();
+    const id = customId.trim().toUpperCase();
+    const title = customTitle.trim();
+    const pattern = customPattern.trim();
+    if (!id || !/^[A-Z0-9_-]{3,24}$/.test(id)) {
+      setCustomError('Rule ID must be 3–24 uppercase letters, numbers, hyphens, or underscores (e.g. ORG-001).');
+      return;
+    }
+    if (!title) {
+      setCustomError('Provide a concise rule title.');
+      return;
+    }
+    if (!pattern || !livePatternPreview.valid) {
+      setCustomError(livePatternPreview.message || 'Enter a valid regular expression.');
+      return;
+    }
+    if (
+      BUILTIN_RULES.some((r) => r.id === id) ||
+      customRules.some((r) => r.id === id)
+    ) {
+      setCustomError(`Rule ID ${id} already exists.`);
+      return;
+    }
+    const extensions = customExts
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+      .map((s) => (s.startsWith('.') ? s : `.${s}`));
+
+    const nextRule: CustomRuleDefinition = {
+      id,
+      title,
+      category: customCategory,
+      severity: customSeverity,
+      pattern,
+      caseInsensitive: true,
+      fileExtensions: extensions.length > 0 ? extensions : undefined,
+      remediation:
+        customRemediation.trim() || 'Refactor matched code to comply with internal policy.',
+    };
+    onChangePolicy({
+      ...policy,
+      customRules: [...customRules, nextRule],
+    });
+    setCustomId(`ORG-${String(customRules.length + 2).padStart(3, '0')}`);
+    setCustomTitle('');
+    setCustomPattern('');
+    setCustomRemediation('');
+    setCustomTestLine('');
+    setCustomError(null);
+    setShowCustomForm(false);
+  }
+
+  function handleDeleteCustomRule(id: string) {
+    onChangePolicy({
+      ...policy,
+      customRules: customRules.filter((r) => r.id !== id),
+      disabledRuleIds: policy.disabledRuleIds.filter((rid) => rid !== id),
+    });
+  }
 
   const filteredRules = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -41,7 +149,24 @@ export function PolicyRulesView({
     onChangePolicy({ ...policy, disabledRuleIds: nextDisabled });
   }
 
-  const enabledCount = BUILTIN_RULES.length - policy.disabledRuleIds.length;
+  const securityCount = useMemo(
+    () => BUILTIN_RULES.filter((r) => r.category === 'security').length,
+    []
+  );
+  const disruptionCount = useMemo(
+    () => BUILTIN_RULES.filter((r) => r.category === 'disruption').length,
+    []
+  );
+  const disabledSet = useMemo(() => new Set(policy.disabledRuleIds), [policy.disabledRuleIds]);
+  const enabledBuiltinCount = useMemo(
+    () => BUILTIN_RULES.filter((r) => !disabledSet.has(r.id)).length,
+    [disabledSet]
+  );
+  const enabledCustomCount = useMemo(
+    () => customRules.filter((r) => !disabledSet.has(r.id)).length,
+    [customRules, disabledSet]
+  );
+  const enabledCount = enabledBuiltinCount;
 
   return (
     <div className="space-y-6">
@@ -59,7 +184,7 @@ export function PolicyRulesView({
           <button
             type="button"
             onClick={() => onChangePolicy(DEFAULT_POLICY)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Reset Defaults
@@ -128,6 +253,26 @@ export function PolicyRulesView({
                 Blocks outbound HTTP calls without timeouts, blocking sync I/O, and infinite retry loops.
               </span>
             </label>
+
+            <label className="flex items-start gap-3 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={policy.requireRollbackGuard}
+                onChange={(e) =>
+                  onChangePolicy({
+                    ...policy,
+                    requireRollbackGuard: e.target.checked,
+                  })
+                }
+                className="mt-0.5 rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+              />
+              <span>
+                <strong className="font-medium text-slate-900 block">
+                  Require rollback guard for schema migrations
+                </strong>
+                Rejects destructive DROP TABLE, TRUNCATE TABLE, or DROP COLUMN migrations (REL-004) in feature rollouts and pre-push hooks.
+              </span>
+            </label>
           </div>
 
           <div className="space-y-4">
@@ -182,16 +327,22 @@ export function PolicyRulesView({
               </div>
             </div>
             <p className="text-xs text-slate-500">
-              Active rule coverage: <span className="font-mono font-medium text-slate-800 tabular-nums">{enabledCount} / {BUILTIN_RULES.length}</span> local rules enabled.
+              Active rule coverage: <span className="font-mono font-medium text-slate-800 tabular-nums">{enabledCount} / {BUILTIN_RULES.length}</span> built-in rules enabled
+              {customRules.length > 0 && (
+                <>
+                  {' '}· <span className="font-mono font-medium text-slate-800 tabular-nums">{enabledCustomCount} / {customRules.length}</span> custom
+                </>
+              )}
+              .
             </p>
           </div>
         </div>
       </section>
 
-      {/* Rule Catalog Table */}
+      {/* Rule Catalog Table (Desktop) & Cards (Mobile) */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-slate-200">
-          <div className="relative sm:w-72">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-200">
+          <div className="relative w-full sm:w-72">
             <Search
               className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -210,15 +361,15 @@ export function PolicyRulesView({
           </div>
 
           <div
-            className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+            className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-md self-start sm:self-auto"
             role="group"
             aria-label="Filter rules by category"
           >
             {(
               [
-                ['all', 'All Rules'],
-                ['security', 'Security (10)'],
-                ['disruption', 'Disruption (8)'],
+                ['all', `All (${BUILTIN_RULES.length})`],
+                ['security', `Security (${securityCount})`],
+                ['disruption', `Disruption (${disruptionCount})`],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -237,7 +388,43 @@ export function PolicyRulesView({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filteredRules.map((rule) => {
+            const enabled = !policy.disabledRuleIds.includes(rule.id);
+            return (
+              <div
+                key={rule.id}
+                className={`p-4 space-y-2 text-xs ${enabled ? '' : 'opacity-60 bg-slate-50/50'}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-mono font-semibold text-slate-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={() => toggleRule(rule.id)}
+                      aria-label={`Toggle rule ${rule.id}: ${rule.title}`}
+                      className="rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer"
+                    />
+                    {rule.id}
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <SeverityText severity={rule.severity} />
+                    <CategoryText category={rule.category} />
+                  </div>
+                </div>
+                <div className="font-medium text-slate-900">{rule.title}</div>
+                <p className="text-slate-600 leading-relaxed">{rule.summary}</p>
+                <p className="text-[11px] font-mono text-slate-500">
+                  Reference: {rule.cweOrPattern}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-600">
@@ -286,6 +473,244 @@ export function PolicyRulesView({
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Custom Organization Rules */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-200">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Custom Local Policy Rules ({customRules.length})
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Define organization-specific regex rules stored locally and bundled into <code className="text-slate-800">comply-os.policy.json</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowCustomForm((prev) => !prev);
+              setCustomError(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {showCustomForm ? 'Close Builder' : 'Add Custom Rule'}
+          </button>
+        </div>
+
+        {showCustomForm && (
+          <form
+            onSubmit={handleAddCustomRule}
+            className="p-4 sm:p-6 bg-slate-50/70 border-b border-slate-200 space-y-4 text-xs"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label htmlFor="custom-rule-id" className="block font-medium text-slate-700 mb-1">
+                  Rule ID
+                </label>
+                <input
+                  id="custom-rule-id"
+                  type="text"
+                  value={customId}
+                  onChange={(e) => setCustomId(e.target.value)}
+                  placeholder="ORG-001"
+                  className="w-full px-3 py-2 font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-1">
+                <label htmlFor="custom-rule-category" className="block font-medium text-slate-700 mb-1">
+                  Category
+                </label>
+                <select
+                  id="custom-rule-category"
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value as FindingCategory)}
+                  className="w-full px-3 py-2 text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                >
+                  <option value="security">Security</option>
+                  <option value="disruption">Disruption</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="custom-rule-severity" className="block font-medium text-slate-700 mb-1">
+                  Severity
+                </label>
+                <select
+                  id="custom-rule-severity"
+                  value={customSeverity}
+                  onChange={(e) => setCustomSeverity(e.target.value as FindingSeverity)}
+                  className="w-full px-3 py-2 text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                >
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="custom-rule-exts" className="block font-medium text-slate-700 mb-1">
+                  Extensions (optional)
+                </label>
+                <input
+                  id="custom-rule-exts"
+                  type="text"
+                  value={customExts}
+                  onChange={(e) => setCustomExts(e.target.value)}
+                  placeholder=".ts,.js,.yaml"
+                  className="w-full px-3 py-2 font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="custom-rule-title" className="block font-medium text-slate-700 mb-1">
+                  Rule Title
+                </label>
+                <input
+                  id="custom-rule-title"
+                  type="text"
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder="e.g. Disallow deprecated internal auth endpoint"
+                  className="w-full px-3 py-2 text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+              </div>
+              <div>
+                <label htmlFor="custom-rule-pattern" className="block font-medium text-slate-700 mb-1">
+                  Regex Pattern (case-insensitive)
+                </label>
+                <input
+                  id="custom-rule-pattern"
+                  type="text"
+                  value={customPattern}
+                  onChange={(e) => {
+                    setCustomPattern(e.target.value);
+                    setCustomError(null);
+                  }}
+                  placeholder="e.g. legacy-auth\.internal/v1"
+                  className="w-full px-3 py-2 font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="custom-rule-remediation" className="block font-medium text-slate-700 mb-1">
+                  Remediation Guidance
+                </label>
+                <input
+                  id="custom-rule-remediation"
+                  type="text"
+                  value={customRemediation}
+                  onChange={(e) => setCustomRemediation(e.target.value)}
+                  placeholder="e.g. Migrate callers to https://auth.internal/v2"
+                  className="w-full px-3 py-2 text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+              </div>
+              <div>
+                <label htmlFor="custom-rule-test" className="block font-medium text-slate-700 mb-1">
+                  Live Test Line (optional)
+                </label>
+                <input
+                  id="custom-rule-test"
+                  type="text"
+                  value={customTestLine}
+                  onChange={(e) => setCustomTestLine(e.target.value)}
+                  placeholder="Paste a sample line to verify match..."
+                  className="w-full px-3 py-2 font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                />
+                {customPattern.trim() && (
+                  <p
+                    className={`mt-1 text-[11px] font-medium ${
+                      !livePatternPreview.valid
+                        ? 'text-[#DC2626]'
+                        : livePatternPreview.matched
+                          ? 'text-[#16A34A]'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {livePatternPreview.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {customError && (
+              <p role="alert" className="text-[#DC2626]">
+                {customError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCustomForm(false)}
+                className="px-3 py-1.5 font-medium text-slate-600 hover:text-slate-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
+              >
+                Save Custom Rule
+              </button>
+            </div>
+          </form>
+        )}
+
+        {customRules.length === 0 ? (
+          <div className="px-6 py-7 text-center text-xs text-slate-500">
+            No custom rules configured yet. Add a rule above to enforce team-specific standards locally.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 text-xs">
+            {customRules.map((rule) => {
+              const enabled = !policy.disabledRuleIds.includes(rule.id);
+              return (
+                <div
+                  key={rule.id}
+                  className={`px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
+                    enabled ? '' : 'opacity-60 bg-slate-50/40'
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <label className="inline-flex items-center gap-2 font-mono font-semibold text-slate-900 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={() => toggleRule(rule.id)}
+                          aria-label={`Toggle custom rule ${rule.id}`}
+                          className="rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer"
+                        />
+                        {rule.id}
+                      </label>
+                      <SeverityText severity={rule.severity} />
+                      <CategoryText category={rule.category} />
+                    </div>
+                    <div className="font-medium text-slate-900">{rule.title}</div>
+                    <div className="font-mono text-[11px] text-slate-600 break-all">
+                      /{rule.pattern}/i
+                      {rule.fileExtensions?.length ? ` · ${rule.fileExtensions.join(', ')}` : ' · all files'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCustomRule(rule.id)}
+                    aria-label={`Delete custom rule ${rule.id}`}
+                    className="inline-flex items-center gap-1 text-slate-500 hover:text-[#DC2626] whitespace-nowrap shrink-0 self-start"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Remove
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Local Suppressions Ledger */}

@@ -1,6 +1,7 @@
-import React from 'react';
-import { FolderOpen, Trash2, History } from 'lucide-react';
-import type { HistoryRecord } from '../engine/types';
+import React, { useMemo, useState } from 'react';
+import { Download, FolderOpen, History, Search, Trash2 } from 'lucide-react';
+import type { GateVerdict, HistoryRecord } from '../engine/types';
+import { triggerLocalDownload } from '../utils/localFileReader';
 import { VerdictText } from './SeverityLabel';
 
 interface AuditHistoryViewProps {
@@ -18,6 +19,35 @@ export function AuditHistoryView({
   onClearAll,
   onStartNewAudit,
 }: AuditHistoryViewProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [verdictFilter, setVerdictFilter] = useState<'all' | GateVerdict>('all');
+
+  const filteredHistory = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return history.filter((item) => {
+      if (verdictFilter !== 'all' && item.verdict !== verdictFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.subtitle.toLowerCase().includes(q) ||
+        item.kind.toLowerCase().includes(q)
+      );
+    });
+  }, [history, searchQuery, verdictFilter]);
+
+  function handleExportJson() {
+    const payload = JSON.stringify(
+      {
+        tool: 'Comply OS',
+        exportedAt: new Date().toISOString(),
+        records: history.map(({ report: _r, rollout: _d, ...meta }) => meta),
+      },
+      null,
+      2
+    );
+    triggerLocalDownload('comply-os-history.json', payload, 'application/json');
+  }
+
   return (
     <div className="space-y-6">
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -31,16 +61,76 @@ export function AuditHistoryView({
             </p>
           </div>
           {history.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Clear Local History
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={onClearAll}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear Local History
+              </button>
+            </div>
           )}
         </div>
+
+        {history.length > 0 && (
+          <div className="px-4 sm:px-6 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <label htmlFor="history-search" className="sr-only">
+                Search audit history
+              </label>
+              <input
+                id="history-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter by repo, branch, or note..."
+                className="w-full pl-9 pr-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div
+              className="flex flex-wrap items-center gap-0.5 p-0.5 bg-white border border-slate-200 rounded-md self-start sm:self-auto"
+              role="group"
+              aria-label="Filter history by verdict"
+            >
+              {(
+                [
+                  ['all', `All (${history.length})`],
+                  ['block', 'Blocked'],
+                  ['warn', 'Warnings'],
+                  ['pass', 'Passed'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setVerdictFilter(val)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                    verdictFilter === val
+                      ? 'bg-[#1D4ED8]/10 text-[#1D4ED8]'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {history.length === 0 ? (
           <div className="px-6 py-14 text-center">
@@ -60,80 +150,143 @@ export function AuditHistoryView({
               Run First Local Audit
             </button>
           </div>
+        ) : filteredHistory.length === 0 ? (
+          <div className="px-6 py-10 text-center text-xs text-slate-600">
+            No history records match your current filter.
+          </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 font-medium text-slate-600">
-                  <th className="py-2.5 pl-6 pr-3 whitespace-nowrap">Type</th>
-                  <th className="py-2.5 px-3">Target</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Outcome</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Critical</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">High</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Files</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Timestamp</th>
-                  <th className="py-2.5 pl-3 pr-6 text-right whitespace-nowrap">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {history.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 pl-6 pr-3 whitespace-nowrap font-medium text-slate-700">
-                      {item.kind === 'baseline' ? 'Baseline Audit' : 'Rollout Gate'}
-                    </td>
-                    <td className="py-3 px-3 min-w-[200px]">
-                      <div className="font-medium text-slate-900">{item.title}</div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
+          <>
+            {/* Mobile Card Layout */}
+            <div className="md:hidden divide-y divide-slate-100 text-xs">
+              {filteredHistory.map((item) => (
+                <div key={item.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-slate-500">
+                        {item.kind === 'baseline' ? 'Baseline Audit' : 'Rollout Gate'}
+                      </div>
+                      <div className="font-semibold text-slate-900 break-words">
+                        {item.title}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 break-words">
                         {item.subtitle}
                       </div>
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <VerdictText verdict={item.verdict} />
-                    </td>
-                    <td
-                      className={`py-3 px-3 text-right font-mono tabular-nums ${
-                        item.criticalCount > 0
-                          ? 'text-[#DC2626] font-semibold'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      {item.criticalCount}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
-                      {item.highCount}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
-                      {item.filesScanned}
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap font-mono tabular-nums text-slate-500">
+                    </div>
+                    <VerdictText verdict={item.verdict} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[11px] text-slate-600">
+                    <span>
+                      Critical:{' '}
+                      <strong className={item.criticalCount > 0 ? 'text-[#DC2626]' : 'text-slate-800'}>
+                        {item.criticalCount}
+                      </strong>
+                    </span>
+                    <span>High: {item.highCount}</span>
+                    <span>Files: {item.filesScanned}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="font-mono text-[11px] text-slate-500">
                       {new Date(item.createdAt).toLocaleString()}
-                    </td>
-                    <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-3">
-                        {item.report && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenRecord(item)}
-                            className="font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
-                          >
-                            Inspect
-                          </button>
-                        )}
+                    </span>
+                    <div className="inline-flex items-center gap-3">
+                      {item.report && (
                         <button
                           type="button"
-                          onClick={() => onDeleteRecord(item.id)}
-                          aria-label={`Delete history record ${item.title}`}
-                          className="text-slate-500 hover:text-[#DC2626] transition-colors"
+                          onClick={() => onOpenRecord(item)}
+                          className="font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
                         >
-                          Delete
+                          Inspect
                         </button>
-                      </div>
-                    </td>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRecord(item.id)}
+                        aria-label={`Delete history record ${item.title}`}
+                        className="text-slate-500 hover:text-[#DC2626] transition-colors"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table Layout */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 font-medium text-slate-600">
+                    <th className="py-2.5 pl-6 pr-3 whitespace-nowrap">Type</th>
+                    <th className="py-2.5 px-3">Target</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Outcome</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Critical</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">High</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Files</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Timestamp</th>
+                    <th className="py-2.5 pl-3 pr-6 text-right whitespace-nowrap">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredHistory.map((item) => (
+                    <tr key={item.id} className="hover:bg-slate-50/80">
+                      <td className="py-3 pl-6 pr-3 whitespace-nowrap font-medium text-slate-700">
+                        {item.kind === 'baseline' ? 'Baseline Audit' : 'Rollout Gate'}
+                      </td>
+                      <td className="py-3 px-3 min-w-[200px]">
+                        <div className="font-medium text-slate-900">{item.title}</div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {item.subtitle}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <VerdictText verdict={item.verdict} />
+                      </td>
+                      <td
+                        className={`py-3 px-3 text-right font-mono tabular-nums ${
+                          item.criticalCount > 0
+                            ? 'text-[#DC2626] font-semibold'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {item.criticalCount}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                        {item.highCount}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
+                        {item.filesScanned}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap font-mono tabular-nums text-slate-500">
+                        {new Date(item.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-3">
+                          {item.report && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRecord(item)}
+                              className="font-medium text-[#1D4ED8] hover:text-[#1E40AF]"
+                            >
+                              Inspect
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRecord(item.id)}
+                            aria-label={`Delete history record ${item.title}`}
+                            className="text-slate-500 hover:text-[#DC2626] transition-colors"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

@@ -21,6 +21,7 @@ import type {
   HistoryRecord,
   LocalFile,
   RolloutDiffResult,
+  SkippedFileInfo,
   SuppressionEntry,
 } from './engine/types';
 import {
@@ -91,6 +92,10 @@ export default function App() {
     loadChecklistState()
   );
   const [sessionScanCount, setSessionScanCount] = useState(1);
+  const [lastSkippedInfo, setLastSkippedInfo] = useState<{
+    count: number;
+    files: SkippedFileInfo[];
+  } | null>(null);
 
   const [rawBaselineSource, setRawBaselineSource] = useState<{
     projectName: string;
@@ -166,8 +171,15 @@ export default function App() {
     projectName: string;
     sourceType: AuditReport['sourceType'];
     files: LocalFile[];
+    skippedCount?: number;
+    skippedFiles?: SkippedFileInfo[];
   }) {
     setRawBaselineSource(payload);
+    setLastSkippedInfo(
+      payload.skippedCount && payload.skippedCount > 0
+        ? { count: payload.skippedCount, files: payload.skippedFiles ?? [] }
+        : null
+    );
     const nextReport = runLocalAudit(payload.files, {
       projectName: payload.projectName,
       sourceType: payload.sourceType,
@@ -436,6 +448,8 @@ export default function App() {
           {activeNav === 'workspace' && (
             <AuditWorkspace
               report={activeReport}
+              skippedInfo={lastSkippedInfo}
+              onDismissSkippedInfo={() => setLastSkippedInfo(null)}
               onOpenIntake={() => setIntakeOpen(true)}
               onSuppressFinding={handleSuppressFinding}
               onRestoreFinding={handleRestoreFinding}
@@ -483,7 +497,9 @@ export default function App() {
           {activeNav === 'privacy' && (
             <LocalPrivacyView
               policy={policy}
+              suppressions={suppressions}
               totalScansThisSession={sessionScanCount}
+              onImportPolicy={handlePolicyChange}
             />
           )}
         </main>

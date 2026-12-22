@@ -44,6 +44,7 @@ export interface AuditFinding {
   line: number;
   column: number;
   snippet: string;
+  rawLine?: string;
   contextBefore: string[];
   contextAfter: string[];
   summary: string;
@@ -55,12 +56,29 @@ export interface AuditFinding {
   suppressionReason?: string;
 }
 
+export interface SkippedFileInfo {
+  path: string;
+  reason: 'ignored' | 'binary' | 'too_large' | 'limit';
+}
+
 export interface SuppressionEntry {
   fingerprint: string;
   ruleId: string;
   filePath: string;
   reason: string;
   createdAt: string;
+}
+
+export interface CustomRuleDefinition {
+  id: string;
+  title: string;
+  category: FindingCategory;
+  severity: FindingSeverity;
+  pattern: string;
+  caseInsensitive?: boolean;
+  fileExtensions?: string[];
+  remediation: string;
+  cweOrPattern?: string;
 }
 
 export interface AuditPolicy {
@@ -71,6 +89,7 @@ export interface AuditPolicy {
   maxTotalCritical: number;
   maxTotalHigh: number;
   requireRollbackGuard: boolean;
+  customRules?: CustomRuleDefinition[];
 }
 
 export interface AuditSummary {

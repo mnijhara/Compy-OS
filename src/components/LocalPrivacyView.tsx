@@ -1,23 +1,32 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal } from 'lucide-react';
-import type { AuditPolicy } from '../engine/types';
-import { generateLocalGateHookScript } from '../engine/export';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal, Upload } from 'lucide-react';
+import type { AuditPolicy, SuppressionEntry } from '../engine/types';
+import { generateLocalGateHookScript, parseAndValidatePolicyJson } from '../engine/export';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { estimateLocalStorageBytes } from '../utils/storage';
 
 interface LocalPrivacyViewProps {
   policy: AuditPolicy;
+  suppressions: SuppressionEntry[];
   totalScansThisSession: number;
+  onImportPolicy: (next: AuditPolicy) => void;
 }
 
 export function LocalPrivacyView({
   policy,
+  suppressions,
   totalScansThisSession,
+  onImportPolicy,
 }: LocalPrivacyViewProps) {
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedPolicy, setCopiedPolicy] = useState(false);
+  const [importStatus, setImportStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+  const policyFileInputRef = useRef<HTMLInputElement>(null);
 
-  const hookScript = useMemo(() => generateLocalGateHookScript(policy), [policy]);
+  const hookScript = useMemo(
+    () => generateLocalGateHookScript(policy, suppressions),
+    [policy, suppressions]
+  );
   const policyJson = useMemo(() => JSON.stringify(policy, null, 2), [policy]);
   const storageKb = (estimateLocalStorageBytes() / 1024).toFixed(1);
 
@@ -29,6 +38,26 @@ export function LocalPrivacyView({
     } else {
       setCopiedPolicy(true);
       setTimeout(() => setCopiedPolicy(false), 1800);
+    }
+  }
+
+  async function handlePolicyFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const validated = parseAndValidatePolicyJson(raw);
+      onImportPolicy(validated);
+      setImportStatus({
+        kind: 'success',
+        message: `Imported ${file.name} locally (${validated.disabledRuleIds.length} rule(s) disabled).`,
+      });
+    } catch (err) {
+      setImportStatus({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Invalid policy JSON file.',
+      });
     }
   }
 
@@ -89,7 +118,7 @@ export function LocalPrivacyView({
 
       {/* Pre-Push / Local CI Gate Hook Generator */}
       <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.85fr)] gap-6 items-start">
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-slate-200">
             <div className="flex items-center gap-2">
               <Terminal className="h-4 w-4 text-slate-600" aria-hidden="true" />
@@ -97,7 +126,7 @@ export function LocalPrivacyView({
                 Local Git Pre-Push / CI Gate Script
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => copyText(hookScript, 'script')}
@@ -130,7 +159,7 @@ export function LocalPrivacyView({
 
           <div className="p-5">
             <p className="text-xs text-slate-600 mb-3">
-              Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> or your self-hosted build runner to enforce your current Comply OS thresholds on every feature rollout.
+              Drop this script into <code className="text-slate-800">.git/hooks/pre-push</code> or your self-hosted build runner to enforce your current Comply OS thresholds, disabled rules, and {suppressions.length} local suppression{suppressions.length === 1 ? '' : 's'}.
             </p>
             <pre className="p-4 bg-slate-50 border border-slate-200 text-slate-800 rounded-md overflow-x-auto font-mono text-[11px] leading-relaxed">
               <code>{hookScript}</code>
@@ -138,34 +167,72 @@ export function LocalPrivacyView({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-slate-200">
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-slate-200">
             <h2 className="text-sm font-semibold text-slate-900">
               comply-os.policy.json
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => policyFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Import JSON
+              </button>
               <button
                 type="button"
                 onClick={() => copyText(policyJson, 'policy')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
               >
-                {copiedPolicy ? 'Copied' : 'Copy JSON'}
+                {copiedPolicy ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copy JSON
+                  </>
+                )}
               </button>
               <button
                 type="button"
                 onClick={() =>
                   triggerLocalDownload('comply-os.policy.json', policyJson, 'application/json')
                 }
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
               >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 Download
               </button>
+              <input
+                ref={policyFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => void handlePolicyFileChange(e)}
+              />
             </div>
           </div>
 
-          <div className="p-5">
-            <p className="text-xs text-slate-600 mb-3">
-              Commit this policy file alongside your codebase so every developer enforces the same rollout blocking rules locally.
+          <div className="p-5 space-y-3">
+            {importStatus && (
+              <div
+                role="status"
+                className={`px-3 py-2 text-xs rounded-md border ${
+                  importStatus.kind === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-[#047857]'
+                    : 'bg-red-50 border-red-200 text-[#DC2626]'
+                }`}
+              >
+                {importStatus.message}
+              </div>
+            )}
+            <p className="text-xs text-slate-600">
+              Commit this policy file alongside your codebase or import a team policy file to apply identical blocking rules locally.
             </p>
             <pre className="p-3.5 bg-slate-50 border border-slate-200 rounded-md overflow-x-auto font-mono text-[11px] text-slate-800 leading-relaxed">
               <code>{policyJson}</code>

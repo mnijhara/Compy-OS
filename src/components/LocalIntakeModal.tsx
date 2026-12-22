@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Upload, Code2, X, Lock, Layers } from 'lucide-react';
-import type { AuditReport, LocalFile } from '../engine/types';
+import type { AuditReport, LocalFile, SkippedFileInfo } from '../engine/types';
 import { SAMPLE_WORKSPACES } from '../data/samples';
 import {
   pickLocalDirectory,
@@ -17,6 +17,8 @@ interface LocalIntakeModalProps {
     projectName: string;
     sourceType: AuditReport['sourceType'];
     files: LocalFile[];
+    skippedCount?: number;
+    skippedFiles?: SkippedFileInfo[];
   }) => void;
 }
 
@@ -40,6 +42,17 @@ export function LocalIntakeModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   async function handleDirectoryPicker() {
@@ -56,6 +69,8 @@ export function LocalIntakeModal({
         projectName: result.projectName,
         sourceType: 'folder',
         files: result.files,
+        skippedCount: result.skippedCount,
+        skippedFiles: result.skippedFiles,
       });
       onClose();
     } catch (err) {
@@ -86,6 +101,8 @@ export function LocalIntakeModal({
         projectName: result.projectName,
         sourceType,
         files: result.files,
+        skippedCount: result.skippedCount,
+        skippedFiles: result.skippedFiles,
       });
       onClose();
     } catch (err) {
@@ -123,8 +140,13 @@ export function LocalIntakeModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="intake-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden">
+      <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
         <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200">
           <div>
             <h2
@@ -201,7 +223,7 @@ export function LocalIntakeModal({
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="p-6 overflow-y-auto">
           {error && (
             <div
               role="alert"

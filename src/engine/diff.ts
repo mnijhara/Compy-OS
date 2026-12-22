@@ -113,6 +113,12 @@ export function evaluateFeatureRollout(
       `Rollout introduces ${newHighRel.length} new High-severity service disruption ${newHighRel.length === 1 ? 'hazard' : 'hazards'}.`
     );
   }
+  const destructiveMigrations = introduced.filter((f) => f.ruleId === 'REL-004');
+  if (policy.requireRollbackGuard && destructiveMigrations.length > 0) {
+    blockingReasons.push(
+      `Rollback guard policy blocks ${destructiveMigrations.length} irreversible schema ${destructiveMigrations.length === 1 ? 'migration' : 'migrations'} (REL-004).`
+    );
+  }
   if (candidate.summary.bySeverity.critical > policy.maxTotalCritical) {
     blockingReasons.push(
       `Total Critical findings (${candidate.summary.bySeverity.critical}) exceeds local policy ceiling (${policy.maxTotalCritical}).`
