@@ -1,0 +1,1077 @@
+import { auditSecurityHeaders, type HeaderAuditFinding, type HeaderAuditResult } from './selfAssessment';
+import type { FindingSeverity, LocalFile } from './types';
+
+export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+
+export interface ExternalFinding {
+  id: string;
+  source: 'headers' | 'tls' | 'redirects' | 'discovery' | 'github' | 'workflow';
+  severity: FindingSeverity;
+  title: string;
+  observed: string;
+  impact: string;
+  remediation: string;
+  fixCommand?: string;
+}
+
+export interface WebsiteAuditResult {
+  targetUrl: string;
+  hostname: string;
+  isHttps: boolean;
+  score: number;
+  grade: SecurityGrade;
+  statusChain: string[];
+  headerResult: HeaderAuditResult;
+  findings: ExternalFinding[];
+  passedChecks: string[];
+  bySeverity: Record<FindingSeverity, number>;
+  hardeningSnippets: {
+    nginx: string;
+    express: string;
+    vercel: string;
+    htaccess: string;
+  };
+}
+
+export interface GitHubAuditResult {
+  repo: string;
+  score: number;
+  grade: SecurityGrade;
+  visibility: string;
+  defaultBranch: string;
+  findings: ExternalFinding[];
+  passedChecks: string[];
+  bySeverity: Record<FindingSeverity, number>;
+  workflowsScanned: number;
+}
+
+const SEVERITY_DEDUCTION: Record<FindingSeverity, number> = {
+  critical: 25,
+  high: 12,
+  medium: 6,
+  low: 2,
+};
+
+const SEVERITY_ORDER: Record<FindingSeverity, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
+export function scoreToGrade(score: number): SecurityGrade {
+  if (score >= 95) return 'A+';
+  if (score >= 85) return 'A';
+  if (score >= 70) return 'B';
+  if (score >= 55) return 'C';
+  if (score >= 40) return 'D';
+  return 'F';
+}
+
+function summarizeFindings(findings: ExternalFinding[]) {
+  const bySeverity: Record<FindingSeverity, number> = {
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+  };
+  let deduction = 0;
+  for (const f of findings) {
+    bySeverity[f.severity]++;
+    deduction += SEVERITY_DEDUCTION[f.severity];
+  }
+  findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+  const score = Math.max(0, 100 - deduction);
+  return { bySeverity, score, grade: scoreToGrade(score) };
+}
+
+export function validateAuditUrl(raw: string): { valid: true; url: string; hostname: string; isHttps: boolean } | { valid: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Enter a target website URL (e.g. https://app.yourcompany.com).' };
+  }
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { valid: false, error: 'Only http:// and https:// URLs are supported.' };
+    }
+    if (!parsed.hostname || !parsed.hostname.includes('.') && parsed.hostname !== 'localhost') {
+      return { valid: false, error: 'Enter a valid hostname (e.g. https://complyos.online).' };
+    }
+    return {
+      valid: true,
+      url: parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname),
+      hostname: parsed.hostname,
+      isHttps: parsed.protocol === 'https:',
+    };
+  } catch {
+    return { valid: false, error: 'Invalid URL format.' };
+  }
+}
+
+export function normalizeGitHubRepoSlug(raw: string): { valid: true; slug: string } | { valid: false; error: string } {
+  const trimmed = raw.trim().replace(/\.git$/i, '').replace(/\/+$/, '');
+  if (!trimmed) {
+    return { valid: false, error: 'Enter a GitHub repository as owner/repo or full github.com URL.' };
+  }
+  const urlMatch = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/i.exec(trimmed);
+  if (urlMatch) {
+    return { valid: true, slug: `${urlMatch[1]}/${urlMatch[2]}` };
+  }
+  const slugMatch = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(trimmed);
+  if (slugMatch) {
+    return { valid: true, slug: `${slugMatch[1]}/${slugMatch[2]}` };
+  }
+  return { valid: false, error: 'Use owner/repo format (e.g. mnijhara/Compy-OS).' };
+}
+
+function shellEscapeDoubleQuoted(value: string): string {
+  return value.replace(/(["\\$`])/g, '\\$1');
+}
+
+export function generateWebsiteCurlCommand(targetUrl: string): string {
+  const safe = shellEscapeDoubleQuoted(targetUrl);
+  return `curl -sSIL --max-redirs 5 "${safe}"`;
+}
+
+export function generateGitHubQuickCommand(slug: string): string {
+  const safe = shellEscapeDoubleQuoted(slug);
+  return `gh api repos/${safe} --jq '{full_name,private,archived,default_branch,license:.license.spdx_id,security_and_analysis}'`;
+}
+
+function mapHeaderFinding(h: HeaderAuditFinding): ExternalFinding {
+  return {
+    id: h.id,
+    source: 'headers',
+    severity: h.severity,
+    title: h.title,
+    observed: h.observed,
+    impact: h.impact,
+    remediation: h.remediation,
+    fixCommand: h.recommendedHeader,
+  };
+}
+
+function buildHardeningSnippets() {
+  return {
+    nginx: `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+add_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+server_tokens off;`,
+    express: `import helmet from 'helmet';
+app.disable('x-powered-by');
+app.use(helmet({
+  hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      frameAncestors: ["'none'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+    },
+  },
+}));`,
+    vercel: `{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains; preload" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" }
+      ]
+    }
+  ]
+}`,
+    htaccess: `<IfModule mod_headers.c>
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always unset X-Powered-By
+</IfModule>`,
+  };
+}
+
+export function auditWebsiteSnapshot(input: {
+  targetUrl: string;
+  rawHeaders: string;
+  tlsProtocol?: string;
+  tlsDaysRemaining?: number | null;
+  securityTxt?: string;
+  robotsTxt?: string;
+}): WebsiteAuditResult {
+  const checkedUrl = validateAuditUrl(input.targetUrl);
+  const url = checkedUrl.valid ? checkedUrl.url : input.targetUrl.trim();
+  const hostname = checkedUrl.valid ? checkedUrl.hostname : 'unknown';
+  const isHttps = checkedUrl.valid ? checkedUrl.isHttps : /^https:/i.test(url);
+
+  let effectiveRaw = input.rawHeaders.trim();
+  let effectiveTlsProtocol = input.tlsProtocol?.trim() || '';
+  let effectiveTlsDays = input.tlsDaysRemaining ?? null;
+  let effectiveSecurityTxt = input.securityTxt?.trim() || '';
+  let effectiveRobotsTxt = input.robotsTxt?.trim() || '';
+
+  // Allow directly pasting JSON output from comply-os-web-audit.mjs
+  if (effectiveRaw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(effectiveRaw) as Record<string, unknown>;
+      if (typeof parsed.rawHeaders === 'string') {
+        effectiveRaw = parsed.rawHeaders;
+      }
+      if (!effectiveTlsProtocol && typeof parsed.tlsProtocol === 'string') {
+        effectiveTlsProtocol = parsed.tlsProtocol;
+      }
+      if (effectiveTlsDays === null && typeof parsed.tlsDaysRemaining === 'number') {
+        effectiveTlsDays = parsed.tlsDaysRemaining;
+      }
+      if (!effectiveSecurityTxt && typeof parsed.securityTxt === 'string') {
+        effectiveSecurityTxt = parsed.securityTxt;
+      }
+      if (!effectiveRobotsTxt && typeof parsed.robotsTxt === 'string') {
+        effectiveRobotsTxt = parsed.robotsTxt;
+      }
+    } catch {
+      // Treat as raw headers text if not valid JSON
+    }
+  }
+
+  // Extract HTTP status chain & keep only the final response block for header grading
+  const statusChain: string[] = [];
+  const blocks = effectiveRaw.split(/\r?\n\r?\n+/).filter((b) => b.trim().length > 0);
+  let finalHeaderBlock = effectiveRaw;
+  for (const block of blocks) {
+    const firstLine = block.trim().split(/\r?\n/)[0] ?? '';
+    if (/^HTTP\/\d(?:\.\d)?\s+\d{3}/i.test(firstLine)) {
+      statusChain.push(firstLine.trim());
+      finalHeaderBlock = block;
+    }
+  }
+
+  const headerResult = auditSecurityHeaders(finalHeaderBlock);
+  const findings: ExternalFinding[] = headerResult.findings.map(mapHeaderFinding);
+  const passedChecks: string[] = [...headerResult.passedChecks];
+
+  // HTTPS scheme check
+  if (!isHttps && hostname !== 'localhost') {
+    findings.push({
+      id: 'web-no-https',
+      source: 'redirects',
+      severity: 'critical',
+      title: 'Target URL uses plaintext HTTP instead of HTTPS',
+      observed: url,
+      impact: 'Traffic is unencrypted in transit and vulnerable to interception and injection.',
+      remediation: 'Enable TLS with a valid certificate and permanently redirect all HTTP requests to HTTPS.',
+      fixCommand: 'return 301 https://$host$request_uri;',
+    });
+  } else if (isHttps) {
+    passedChecks.push('HTTPS transport scheme specified');
+  }
+
+  // Redirect chain hygiene
+  if (statusChain.length > 3) {
+    findings.push({
+      id: 'web-long-redirects',
+      source: 'redirects',
+      severity: 'low',
+      title: `Long HTTP redirect chain (${statusChain.length - 1} hops)`,
+      observed: statusChain.join(' → '),
+      impact: 'Excessive redirects slow Time to First Byte and can break automated webhook/API clients.',
+      remediation: 'Consolidate redirects so HTTP/www variants jump directly to the canonical HTTPS URL in a single 301 hop.',
+    });
+  } else if (statusChain.length > 0) {
+    const finalStatus = statusChain[statusChain.length - 1];
+    if (/\b403\b/.test(finalStatus)) {
+      findings.push({
+        id: 'web-403-challenge',
+        source: 'redirects',
+        severity: 'low',
+        title: 'Endpoint returned HTTP 403 (bot protection / WAF or access restriction)',
+        observed: finalStatus,
+        impact: 'Strict edge challenges can block automated health monitors, webhook callers, or security auditors.',
+        remediation: 'Confirm the 403 is intentional (e.g. WAF policy). For public status/docs endpoints, consider allowlisting synthetic monitors.',
+      });
+    } else if (/\b200\b/.test(finalStatus)) {
+      passedChecks.push(`Final response status OK (${finalStatus})`);
+    }
+  }
+
+  // TLS protocol & cert expiry checks
+  if (effectiveTlsProtocol) {
+    if (/TLSv?1\.[01]\b|SSLv/i.test(effectiveTlsProtocol)) {
+      findings.push({
+        id: 'web-tls-legacy',
+        source: 'tls',
+        severity: 'high',
+        title: `Deprecated TLS protocol negotiated (${effectiveTlsProtocol})`,
+        observed: effectiveTlsProtocol,
+        impact: 'TLS 1.0/1.1 suffer from known cryptographic weaknesses and fail PCI DSS / SOC 2 baselines.',
+        remediation: 'Disable TLS 1.0 and 1.1 on your reverse proxy/CDN and enforce TLS 1.2+ (prefer TLS 1.3).',
+        fixCommand: 'ssl_protocols TLSv1.2 TLSv1.3;',
+      });
+    } else {
+      passedChecks.push(`Modern TLS protocol negotiated (${effectiveTlsProtocol})`);
+    }
+  }
+
+  if (effectiveTlsDays !== null && Number.isFinite(effectiveTlsDays)) {
+    if (effectiveTlsDays <= 0) {
+      findings.push({
+        id: 'web-tls-expired',
+        source: 'tls',
+        severity: 'critical',
+        title: 'TLS certificate has expired',
+        observed: `${effectiveTlsDays} days remaining`,
+        impact: 'Browsers block visitors with full-page security warnings and API integrations fail immediately.',
+        remediation: 'Renew the TLS certificate immediately and verify automated ACME/certbot renewal timers.',
+      });
+    } else if (effectiveTlsDays < 14) {
+      findings.push({
+        id: 'web-tls-expiring-soon',
+        source: 'tls',
+        severity: 'high',
+        title: `TLS certificate expires in ${effectiveTlsDays} day(s)`,
+        observed: `${effectiveTlsDays} days remaining`,
+        impact: 'Imminent risk of site outage if automated renewal fails.',
+        remediation: 'Trigger renewal immediately and set alerting at 30 days and 14 days before expiry.',
+      });
+    } else if (effectiveTlsDays < 30) {
+      findings.push({
+        id: 'web-tls-expiring',
+        source: 'tls',
+        severity: 'medium',
+        title: `TLS certificate expires in ${effectiveTlsDays} days`,
+        observed: `${effectiveTlsDays} days remaining`,
+        impact: 'Renewal window is tight; verify auto-renewal jobs are healthy.',
+        remediation: 'Check certificate auto-renewal logs and ensure DNS/HTTP-01 validation still passes.',
+      });
+    } else {
+      passedChecks.push(`TLS certificate healthy (${effectiveTlsDays} days remaining)`);
+    }
+  }
+
+  // /.well-known/security.txt check
+  if (effectiveSecurityTxt) {
+    if (/Contact:/i.test(effectiveSecurityTxt)) {
+      passedChecks.push('RFC 9116 security.txt publishes vulnerability Contact');
+      const expMatch = /^Expires:\s*(.+)$/im.exec(effectiveSecurityTxt);
+      if (expMatch) {
+        const expMs = Date.parse(expMatch[1].trim());
+        if (!Number.isNaN(expMs) && expMs < Date.now()) {
+          findings.push({
+            id: 'web-security-txt-expired',
+            source: 'discovery',
+            severity: 'low',
+            title: 'security.txt Expires timestamp is in the past',
+            observed: expMatch[1].trim(),
+            impact: 'Security researchers may treat your vulnerability disclosure policy as stale.',
+            remediation: 'Update the Expires field in /.well-known/security.txt to a date 6–12 months ahead.',
+          });
+        }
+      }
+    } else {
+      findings.push({
+        id: 'web-security-txt-incomplete',
+        source: 'discovery',
+        severity: 'low',
+        title: 'security.txt missing required Contact: directive',
+        observed: effectiveSecurityTxt.slice(0, 120),
+        impact: 'Researchers have no clear channel to responsibly report discovered issues.',
+        remediation: 'Add a Contact: mailto:security@yourcompany.com line and an Expires: RFC 3339 date.',
+        fixCommand: 'Contact: mailto:security@yourcompany.com\nExpires: 2027-12-31T00:00:00.000Z',
+      });
+    }
+  } else if (headerResult.parsedHeaderCount > 0) {
+    findings.push({
+      id: 'web-security-txt-missing',
+      source: 'discovery',
+      severity: 'low',
+      title: 'No /.well-known/security.txt provided',
+      observed: 'Not included in snapshot',
+      impact: 'Without a security.txt file, ethical researchers cannot easily reach your security team.',
+      remediation: 'Publish /.well-known/security.txt with Contact and Expires fields per RFC 9116.',
+      fixCommand: 'Contact: mailto:security@yourcompany.com\nExpires: 2027-12-31T00:00:00.000Z',
+    });
+  }
+
+  // robots.txt sensitive path disclosure check
+  if (effectiveRobotsTxt) {
+    const sensitive = Array.from(
+      new Set(
+        (effectiveRobotsTxt.match(/Disallow:\s*\/(?:admin|internal|backup|backups|\.env|\.git|debug|staging|graphql|swagger|phpinfo|wp-admin|config)[^\s]*/gi) ?? [])
+          .map((m) => m.trim())
+      )
+    );
+    if (sensitive.length > 0) {
+      findings.push({
+        id: 'web-robots-disclosure',
+        source: 'discovery',
+        severity: 'low',
+        title: 'robots.txt lists sensitive internal paths',
+        observed: sensitive.slice(0, 5).join(', '),
+        impact: 'Automated reconnaissance reads robots.txt directly to enumerate hidden admin/debug endpoints.',
+        remediation: 'Protect sensitive endpoints with authentication/IP allowlists rather than advertising them in Disallow entries.',
+      });
+    } else {
+      passedChecks.push('robots.txt does not disclose obvious sensitive admin/backup paths');
+    }
+  }
+
+  const { bySeverity, score, grade } = summarizeFindings(findings);
+  return {
+    targetUrl: url,
+    hostname,
+    isHttps,
+    score,
+    grade,
+    statusChain,
+    headerResult,
+    findings,
+    passedChecks,
+    bySeverity,
+    hardeningSnippets: buildHardeningSnippets(),
+  };
+}
+
+export function auditGitHubActionsYaml(filePath: string, content: string): ExternalFinding[] {
+  const findings: ExternalFinding[] = [];
+  const lines = content.split(/\r?\n/);
+
+  // GHA-001: pull_request_target + checkout of PR head
+  if (
+    /\bpull_request_target\b/.test(content) &&
+    /github\.event\.pull_request\.head\.(?:sha|ref)/.test(content)
+  ) {
+    findings.push({
+      id: `gha-pr-target-${filePath}`,
+      source: 'workflow',
+      severity: 'critical',
+      title: 'Dangerous pull_request_target checking out untrusted PR head code',
+      observed: filePath,
+      impact: 'Fork PRs execute arbitrary code with access to repository secrets and write tokens ("pwn request").',
+      remediation: 'Use pull_request instead of pull_request_target, or never check out PR head refs inside privileged workflows.',
+    });
+  }
+
+  // GHA-002: Script injection via ${{ github.event.* }} in run:
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if (t.startsWith('#')) return;
+    if (
+      /\$\{\{\s*github\.event\.(?:issue|pull_request|comment|review|head_commit|commits)\.[^}]*(?:title|body|message|head_ref|name)\s*\}\}/i.test(line)
+    ) {
+      findings.push({
+        id: `gha-inj-${filePath}-${idx + 1}`,
+        source: 'workflow',
+        severity: 'high',
+        title: 'Potential GitHub Actions script injection from untrusted event field',
+        observed: `${filePath}:${idx + 1} — ${t.slice(0, 120)}`,
+        impact: 'Malicious PR titles, branch names, or issue comments can execute arbitrary shell commands in CI.',
+        remediation: 'Pass event values via env: variables and quote "$VAR" inside run: blocks instead of ${{ ... }} interpolation.',
+      });
+    }
+  });
+
+  // GHA-003: Missing permissions block or write-all
+  if (/permissions:\s*write-all/i.test(content)) {
+    findings.push({
+      id: `gha-perm-write-all-${filePath}`,
+      source: 'workflow',
+      severity: 'high',
+      title: 'Workflow grants overly broad permissions: write-all',
+      observed: filePath,
+      impact: 'Any compromised step or dependency gains full write access to contents, packages, and deployments.',
+      remediation: 'Declare least-privilege top-level permissions (e.g., permissions: { contents: read }).',
+      fixCommand: 'permissions:\n  contents: read',
+    });
+  } else if (!/^\s*permissions:/m.test(content)) {
+    findings.push({
+      id: `gha-perm-missing-${filePath}`,
+      source: 'workflow',
+      severity: 'medium',
+      title: 'Workflow omits explicit least-privilege permissions: block',
+      observed: filePath,
+      impact: 'Relies on repository default GITHUB_TOKEN scope, which may allow unintended writes.',
+      remediation: 'Add top-level permissions: contents: read and grant write scopes only on jobs that require them.',
+      fixCommand: 'permissions:\n  contents: read',
+    });
+  }
+
+  // GHA-004: Third-party actions pinned to @main / @master
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if (t.startsWith('#')) return;
+    const m = /uses:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([^\s#]+)/.exec(t);
+    if (!m) return;
+    const actionRef = `${m[1]}@${m[2]}`;
+    const ref = m[2];
+    if (/^(?:main|master|HEAD|latest)$/i.test(ref)) {
+      findings.push({
+        id: `gha-mutable-${filePath}-${idx + 1}`,
+        source: 'workflow',
+        severity: 'high',
+        title: `Action pinned to mutable branch (${actionRef})`,
+        observed: `${filePath}:${idx + 1}`,
+        impact: 'Upstream force-pushes or compromised branches execute untrusted code automatically in your CI pipeline.',
+        remediation: 'Pin third-party actions to an immutable 40-character commit SHA (or at minimum an explicit release tag).',
+      });
+    } else if (!/^[0-9a-f]{40}$/i.test(ref)) {
+      findings.push({
+        id: `gha-tag-pin-${filePath}-${idx + 1}`,
+        source: 'workflow',
+        severity: 'low',
+        title: `Action pinned to tag instead of commit SHA (${actionRef})`,
+        observed: `${filePath}:${idx + 1}`,
+        impact: 'Git tags can technically be moved upstream if an action maintainer account is compromised.',
+        remediation: 'For high-assurance repos, pin uses: to the full 40-character commit SHA with the version tag in a trailing comment.',
+      });
+    }
+  });
+
+  return findings;
+}
+
+export function auditWorkspaceWorkflows(files: LocalFile[]): {
+  workflowFiles: LocalFile[];
+  findings: ExternalFinding[];
+} {
+  const workflowFiles = files.filter((f) =>
+    /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(f.path.replace(/\\/g, '/'))
+  );
+  const findings: ExternalFinding[] = [];
+  for (const wf of workflowFiles) {
+    findings.push(...auditGitHubActionsYaml(wf.path, wf.content));
+  }
+  return { workflowFiles, findings };
+}
+
+export function auditGitHubRepoJson(
+  rawJson: string,
+  extraWorkflows: { path: string; content: string }[] = []
+): GitHubAuditResult {
+  const findings: ExternalFinding[] = [];
+  const passedChecks: string[] = [];
+
+  const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+  const repo = typeof parsed.full_name === 'string'
+    ? parsed.full_name
+    : typeof parsed.repo === 'string'
+      ? parsed.repo
+      : 'unknown/repo';
+  const isPrivate = Boolean(parsed.private);
+  const archived = Boolean(parsed.archived);
+  const defaultBranch = typeof parsed.default_branch === 'string' ? parsed.default_branch : 'main';
+
+  if (archived) {
+    findings.push({
+      id: 'gh-archived',
+      source: 'github',
+      severity: 'low',
+      title: 'Repository is archived (no active patches)',
+      observed: repo,
+      impact: 'Archived dependencies remain unpatched against newly disclosed CVEs.',
+      remediation: 'Confirm no production system still consumes code or packages from this archived repository.',
+    });
+  }
+
+  // License check for public repos
+  const license = parsed.license && typeof parsed.license === 'object'
+    ? (parsed.license as Record<string, unknown>).spdx_id
+    : parsed.license;
+  if (!isPrivate && (!license || license === 'NOASSERTION')) {
+    findings.push({
+      id: 'gh-license-missing',
+      source: 'github',
+      severity: 'low',
+      title: 'Public repository lacks a clear SPDX license',
+      observed: String(license ?? 'None'),
+      impact: 'Creates legal ambiguity for enterprise consumers and compliance audits.',
+      remediation: 'Add a LICENSE file matching your organization policy (e.g., MIT, Apache-2.0, or proprietary notice).',
+    });
+  }
+
+  // Security & Analysis settings
+  const sec = (parsed.security_and_analysis && typeof parsed.security_and_analysis === 'object')
+    ? (parsed.security_and_analysis as Record<string, { status?: string } | undefined>)
+    : null;
+
+  if (sec) {
+    if (sec.secret_scanning?.status === 'enabled') {
+      passedChecks.push('GitHub Secret Scanning enabled');
+    } else {
+      findings.push({
+        id: 'gh-secret-scanning-off',
+        source: 'github',
+        severity: 'high',
+        title: 'GitHub Secret Scanning is disabled or not confirmed',
+        observed: sec.secret_scanning?.status ?? 'disabled',
+        impact: 'Accidental commits containing cloud tokens or API keys may go undetected.',
+        remediation: 'Enable Secret Scanning in Settings → Code security and analysis.',
+      });
+    }
+
+    if (sec.secret_scanning_push_protection?.status === 'enabled') {
+      passedChecks.push('Secret Scanning Push Protection enabled');
+    } else {
+      findings.push({
+        id: 'gh-push-protection-off',
+        source: 'github',
+        severity: 'high',
+        title: 'Secret Scanning Push Protection is disabled',
+        observed: sec.secret_scanning_push_protection?.status ?? 'disabled',
+        impact: 'Developers can push leaked credentials straight to GitHub before alerts fire.',
+        remediation: 'Enable Push Protection so GitHub blocks secret pushes prior to commit acceptance.',
+      });
+    }
+
+    if (sec.dependabot_security_updates?.status === 'enabled') {
+      passedChecks.push('Dependabot Security Updates enabled');
+    } else {
+      findings.push({
+        id: 'gh-dependabot-off',
+        source: 'github',
+        severity: 'medium',
+        title: 'Dependabot Security Updates not enabled',
+        observed: sec.dependabot_security_updates?.status ?? 'disabled',
+        impact: 'Vulnerable transitive packages do not receive automated security bump PRs.',
+        remediation: 'Enable Dependabot alerts and automated security updates in repository settings.',
+      });
+    }
+  } else {
+    findings.push({
+      id: 'gh-security-metadata-missing',
+      source: 'github',
+      severity: 'medium',
+      title: 'security_and_analysis metadata unavailable (public/unauthenticated view)',
+      observed: 'Not present in JSON',
+      impact: 'Cannot verify secret scanning, push protection, or Dependabot status without repo admin token.',
+      remediation: 'Re-run comply-os-github-audit.mjs with GITHUB_TOKEN scoped to read repository security metadata.',
+    });
+  }
+
+  // Branch protection object (optional from script)
+  const bp = parsed.branch_protection && typeof parsed.branch_protection === 'object'
+    ? (parsed.branch_protection as Record<string, unknown>)
+    : null;
+  if (bp) {
+    if (bp.protected === true) {
+      passedChecks.push(`Default branch "${defaultBranch}" is protected`);
+      if (bp.required_reviews === 0 || bp.required_reviews === false) {
+        findings.push({
+          id: 'gh-no-pr-reviews',
+          source: 'github',
+          severity: 'high',
+          title: `Default branch "${defaultBranch}" does not require PR reviews`,
+          observed: 'required_approving_review_count = 0',
+          impact: 'Single-author changes can land straight in production without peer security review.',
+          remediation: 'Require at least 1–2 approving reviews (with code owners) before merging.',
+        });
+      } else if (typeof bp.required_reviews === 'number' && bp.required_reviews >= 1) {
+        passedChecks.push(`PR reviews required (${bp.required_reviews})`);
+      }
+      if (bp.allow_force_pushes === true) {
+        findings.push({
+          id: 'gh-force-push',
+          source: 'github',
+          severity: 'high',
+          title: `Force pushes allowed on "${defaultBranch}"`,
+          observed: 'allow_force_pushes = true',
+          impact: 'History rewrites destroy audit trails and signed commit provenance.',
+          remediation: 'Disable force pushes on the default branch in Branch Protection Rules / Rulesets.',
+        });
+      }
+      if (bp.required_status_checks === false) {
+        findings.push({
+          id: 'gh-no-status-checks',
+          source: 'github',
+          severity: 'medium',
+          title: `Required CI status checks not enforced on "${defaultBranch}"`,
+          observed: 'required_status_checks = false',
+          impact: 'Failing security/test workflows do not prevent merge to main.',
+          remediation: 'Require Comply OS / CI checks to pass before merging pull requests.',
+        });
+      }
+    } else if (bp.protected === false) {
+      findings.push({
+        id: 'gh-unprotected-branch',
+        source: 'github',
+        severity: 'critical',
+        title: `Default branch "${defaultBranch}" has no branch protection`,
+        observed: 'protected = false',
+        impact: 'Direct pushes, force pushes, and unreviewed changes can alter production code at any time.',
+        remediation: 'Enable branch protection or a GitHub Ruleset requiring PR reviews, status checks, and linear history.',
+      });
+    }
+  }
+
+  // Open alerts summary (optional from script)
+  if (typeof parsed.open_dependabot_alerts === 'number' && parsed.open_dependabot_alerts > 0) {
+    findings.push({
+      id: 'gh-open-dependabot',
+      source: 'github',
+      severity: parsed.open_dependabot_alerts >= 5 ? 'high' : 'medium',
+      title: `${parsed.open_dependabot_alerts} open Dependabot security alert(s)`,
+      observed: `${parsed.open_dependabot_alerts} open`,
+      impact: 'Known vulnerable dependencies remain active in the repository.',
+      remediation: 'Triage and merge Dependabot security update PRs starting with Critical/High CVEs.',
+    });
+  } else if (parsed.open_dependabot_alerts === 0) {
+    passedChecks.push('Zero open Dependabot security alerts');
+  }
+
+  // Embedded workflows from comply-os-github-audit.mjs or extra passed files
+  const embeddedWfs = Array.isArray(parsed.workflows)
+    ? (parsed.workflows as { path?: string; content?: string }[])
+        .filter((w): w is { path: string; content: string } => typeof w?.path === 'string' && typeof w?.content === 'string')
+    : [];
+  const allWorkflows = [...embeddedWfs, ...extraWorkflows];
+  const seenWf = new Set<string>();
+  let workflowsScanned = 0;
+  for (const wf of allWorkflows) {
+    if (seenWf.has(wf.path)) continue;
+    seenWf.add(wf.path);
+    workflowsScanned++;
+    findings.push(...auditGitHubActionsYaml(wf.path, wf.content));
+  }
+
+  const { bySeverity, score, grade } = summarizeFindings(findings);
+  return {
+    repo,
+    score,
+    grade,
+    visibility: isPrivate ? 'Private' : 'Public',
+    defaultBranch,
+    findings,
+    passedChecks,
+    bySeverity,
+    workflowsScanned,
+  };
+}
+
+export function generateWebsiteAuditScript(targetUrl: string): string {
+  const safeUrl = JSON.stringify(targetUrl);
+  return `#!/usr/bin/env node
+/**
+ * Comply OS Defensive Live Website Audit Script (comply-os-web-audit.mjs)
+ * Performs ONLY passive HTTP HEAD/GET and TLS handshake inspection. Zero exploit probes.
+ * Requires Node.js 18+. Zero external dependencies.
+ *
+ * Usage:
+ *   node comply-os-web-audit.mjs ${safeUrl} > website-audit.json
+ * Then paste or import website-audit.json into Comply OS -> Website & GitHub Audit.
+ */
+import tls from 'node:tls';
+
+const targetInput = process.argv[2] || ${safeUrl};
+const parsed = new URL(/^https?:\\/\\//i.test(targetInput) ? targetInput : \`https://\${targetInput}\`);
+
+async function inspectTls(hostname, port) {
+  return new Promise((resolve) => {
+    const socket = tls.connect({ host: hostname, port, servername: hostname, rejectUnauthorized: false, timeout: 5000 }, () => {
+      const protocol = socket.getProtocol() || '';
+      const cert = socket.getPeerCertificate();
+      let daysRemaining = null;
+      if (cert?.valid_to) {
+        daysRemaining = Math.floor((Date.parse(cert.valid_to) - Date.now()) / 86_400_000);
+      }
+      socket.end();
+      resolve({ protocol, daysRemaining });
+    });
+    socket.on('error', () => resolve({ protocol: '', daysRemaining: null }));
+    socket.on('timeout', () => { socket.destroy(); resolve({ protocol: '', daysRemaining: null }); });
+  });
+}
+
+async function safeGetText(url) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'follow' });
+    if (!res.ok) return '';
+    return (await res.text()).slice(0, 8000);
+  } catch {
+    return '';
+  }
+}
+
+async function main() {
+  const res = await fetch(parsed.toString(), { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(8000) });
+  const headerLines = [\`HTTP/1.1 \${res.status} \${res.statusText}\`];
+  res.headers.forEach((value, key) => headerLines.push(\`\${key}: \${value}\`));
+  const tlsInfo = parsed.protocol === 'https:'
+    ? await inspectTls(parsed.hostname, Number(parsed.port || 443))
+    : { protocol: '', daysRemaining: null };
+  const securityTxt = await safeGetText(\`\${parsed.origin}/.well-known/security.txt\`);
+  const robotsTxt = await safeGetText(\`\${parsed.origin}/robots.txt\`);
+
+  console.log(JSON.stringify({
+    tool: 'Comply OS Website Audit',
+    targetUrl: parsed.origin,
+    checkedAt: new Date().toISOString(),
+    rawHeaders: headerLines.join('\\n'),
+    tlsProtocol: tlsInfo.protocol,
+    tlsDaysRemaining: tlsInfo.daysRemaining,
+    securityTxt,
+    robotsTxt,
+  }, null, 2));
+}
+
+main().catch((err) => {
+  console.error('Website audit failed:', err.message);
+  process.exit(1);
+});
+`;
+}
+
+export function generateGitHubAuditScript(repoSlug: string): string {
+  const safeRepo = JSON.stringify(repoSlug);
+  return `#!/usr/bin/env node
+/**
+ * Comply OS Defensive GitHub Repository Audit Script (comply-os-github-audit.mjs)
+ * Runs locally using optional GITHUB_TOKEN env var (never uploaded anywhere else).
+ * Requires Node.js 18+. Zero external dependencies.
+ *
+ * Usage:
+ *   GITHUB_TOKEN=ghp_... node comply-os-github-audit.mjs ${safeRepo} > github-audit.json
+ * Then paste or import github-audit.json into Comply OS -> Website & GitHub Audit.
+ */
+const repo = process.argv[2] || ${safeRepo};
+const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
+const headers = {
+  'Accept': 'application/vnd.github+json',
+  'User-Agent': 'Comply-OS-Local-Auditor',
+  ...(token ? { 'Authorization': \`Bearer \${token}\` } : {}),
+};
+
+async function ghGet(path) {
+  try {
+    const res = await fetch(\`https://api.github.com\${path}\`, { headers, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function main() {
+  const meta = await ghGet(\`/repos/\${repo}\`);
+  if (!meta) throw new Error(\`Unable to read metadata for \${repo}. Verify repo name and GITHUB_TOKEN permissions.\`);
+  const branch = meta.default_branch || 'main';
+  const protection = await ghGet(\`/repos/\${repo}/branches/\${encodeURIComponent(branch)}/protection\`);
+  const depAlerts = await ghGet(\`/repos/\${repo}/dependabot/alerts?state=open&per_page=100\`);
+  const wfDir = await ghGet(\`/repos/\${repo}/contents/.github/workflows\`);
+  const workflows = [];
+  if (Array.isArray(wfDir)) {
+    for (const item of wfDir) {
+      if (item?.type === 'file' && /\\.ya?ml$/i.test(item.name) && item.download_url) {
+        try {
+          const r = await fetch(item.download_url, { headers, signal: AbortSignal.timeout(5000) });
+          if (r.ok) workflows.push({ path: item.path, content: await r.text() });
+        } catch {}
+      }
+    }
+  }
+
+  console.log(JSON.stringify({
+    tool: 'Comply OS GitHub Audit',
+    full_name: meta.full_name,
+    private: meta.private,
+    archived: meta.archived,
+    default_branch: branch,
+    license: meta.license?.spdx_id ?? null,
+    security_and_analysis: meta.security_and_analysis ?? null,
+    branch_protection: protection ? {
+      protected: true,
+      required_reviews: protection.required_pull_request_reviews?.required_approving_review_count ?? 0,
+      allow_force_pushes: Boolean(protection.allow_force_pushes?.enabled),
+      required_status_checks: Boolean(protection.required_status_checks),
+    } : { protected: false },
+    open_dependabot_alerts: Array.isArray(depAlerts) ? depAlerts.length : undefined,
+    workflows,
+    checkedAt: new Date().toISOString(),
+  }, null, 2));
+}
+
+main().catch((err) => {
+  console.error('GitHub audit failed:', err.message);
+  process.exit(1);
+});
+`;
+}
+
+export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
+  const lines = [
+    `# Comply OS Live Website Audit: ${result.hostname}`,
+    '',
+    `- **Target URL:** ${result.targetUrl}`,
+    `- **Grade:** ${result.grade} (${result.score}/100)`,
+    `- **Findings:** ${result.findings.length} (Critical: ${result.bySeverity.critical}, High: ${result.bySeverity.high}, Medium: ${result.bySeverity.medium}, Low: ${result.bySeverity.low})`,
+    `- **Execution Mode:** Local snapshot inspection (0 outbound probes from browser)`,
+    '',
+    '## Findings',
+    '',
+    ...(result.findings.length === 0
+      ? ['No website hardening issues detected in this snapshot.']
+      : result.findings.map((f) =>
+          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${f.observed}\`\n  - Fix: ${f.remediation}`
+        )),
+    '',
+    '## Passed Checks',
+    ...result.passedChecks.map((p) => `- ${p}`),
+  ];
+  return lines.join('\n');
+}
+
+export function exportGitHubAuditMarkdown(result: GitHubAuditResult): string {
+  const lines = [
+    `# Comply OS GitHub Repository Audit: ${result.repo}`,
+    '',
+    `- **Visibility:** ${result.visibility}`,
+    `- **Default Branch:** ${result.defaultBranch}`,
+    `- **Workflows Inspected:** ${result.workflowsScanned}`,
+    `- **Grade:** ${result.grade} (${result.score}/100)`,
+    `- **Findings:** ${result.findings.length} (Critical: ${result.bySeverity.critical}, High: ${result.bySeverity.high}, Medium: ${result.bySeverity.medium}, Low: ${result.bySeverity.low})`,
+    '',
+    '## Findings',
+    '',
+    ...(result.findings.length === 0
+      ? ['No governance or workflow issues detected.']
+      : result.findings.map((f) =>
+          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${f.observed}\`\n  - Fix: ${f.remediation}`
+        )),
+    '',
+    '## Passed Checks',
+    ...result.passedChecks.map((p) => `- ${p}`),
+  ];
+  return lines.join('\n');
+}
+
+export function exportUnifiedInfoSecDossierMarkdown(params: {
+  codeReport: {
+    projectName: string;
+    summary: {
+      totalFilesScanned: number;
+      activeFindings: number;
+      suppressedFindings: number;
+      bySeverity: Record<FindingSeverity, number>;
+    };
+  };
+  websiteResult: WebsiteAuditResult;
+  githubResult: GitHubAuditResult | null;
+}): string {
+  const { codeReport, websiteResult, githubResult } = params;
+  const codeDeduction =
+    codeReport.summary.bySeverity.critical * 20 +
+    codeReport.summary.bySeverity.high * 8 +
+    codeReport.summary.bySeverity.medium * 3 +
+    codeReport.summary.bySeverity.low;
+  const codeScore = Math.max(0, 100 - codeDeduction);
+  const codeGrade = scoreToGrade(codeScore);
+  const lines = [
+    `# Comply OS Product Security & InfoSec Audit Dossier`,
+    '',
+    `- **Application / Codebase:** ${codeReport.projectName}`,
+    `- **Generated Locally:** ${new Date().toISOString()} (0 bytes uploaded)`,
+    '',
+    '## Executive 3-Pillar Scorecard',
+    '',
+    '| Pillar | Target | Grade | Score | Critical | High | Medium | Low |',
+    '| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |',
+    `| **Source Code** | ${codeReport.projectName} (${codeReport.summary.totalFilesScanned} files) | **${codeGrade}** | ${codeScore}/100 | ${codeReport.summary.bySeverity.critical} | ${codeReport.summary.bySeverity.high} | ${codeReport.summary.bySeverity.medium} | ${codeReport.summary.bySeverity.low} |`,
+    `| **Live Website** | ${websiteResult.hostname} | **${websiteResult.grade}** | ${websiteResult.score}/100 | ${websiteResult.bySeverity.critical} | ${websiteResult.bySeverity.high} | ${websiteResult.bySeverity.medium} | ${websiteResult.bySeverity.low} |`,
+    githubResult
+      ? `| **GitHub / CI** | ${githubResult.repo} | **${githubResult.grade}** | ${githubResult.score}/100 | ${githubResult.bySeverity.critical} | ${githubResult.bySeverity.high} | ${githubResult.bySeverity.medium} | ${githubResult.bySeverity.low} |`
+      : `| **GitHub / CI** | Not provided | — | — | — | — | — | — |`,
+    '',
+    '---',
+    '',
+    exportWebsiteAuditMarkdown(websiteResult),
+    ...(githubResult ? ['', '---', '', exportGitHubAuditMarkdown(githubResult)] : []),
+  ];
+  return lines.join('\n');
+}
+
+export const SAMPLE_WEBSITE_SNAPSHOT = JSON.stringify(
+  {
+    tool: 'Comply OS Website Audit',
+    targetUrl: 'https://portal.example-corp.internal',
+    checkedAt: '2026-12-23T12:00:00.000Z',
+    rawHeaders: `HTTP/1.1 301 Moved Permanently
+Location: https://portal.example-corp.internal/
+
+HTTP/2 200 OK
+Server: nginx/1.18.0
+X-Powered-By: Express
+Content-Type: text/html; charset=utf-8
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Credentials: true
+Set-Cookie: session_id=redacted; Path=/
+Cache-Control: public, max-age=600`,
+    tlsProtocol: 'TLSv1.3',
+    tlsDaysRemaining: 12,
+    securityTxt: 'Contact: mailto:security@example-corp.internal\nExpires: 2024-01-01T00:00:00.000Z',
+    robotsTxt: 'User-agent: *\nDisallow: /admin/\nDisallow: /internal/debug',
+  },
+  null,
+  2
+);
+
+export const SAMPLE_GITHUB_AUDIT_JSON = JSON.stringify(
+  {
+    tool: 'Comply OS GitHub Audit',
+    full_name: 'acme-corp/payments-gateway',
+    private: false,
+    archived: false,
+    default_branch: 'main',
+    license: null,
+    security_and_analysis: {
+      secret_scanning: { status: 'enabled' },
+      secret_scanning_push_protection: { status: 'disabled' },
+      dependabot_security_updates: { status: 'disabled' },
+    },
+    branch_protection: {
+      protected: true,
+      required_reviews: 0,
+      allow_force_pushes: true,
+      required_status_checks: false,
+    },
+    open_dependabot_alerts: 6,
+    workflows: [
+      {
+        path: '.github/workflows/ci.yml',
+        content: `name: CI
+on: [pull_request_target]
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+        with:
+          ref: \${{ github.event.pull_request.head.sha }}
+      - run: echo "PR title: \${{ github.event.pull_request.title }}"`,
+      },
+    ],
+  },
+  null,
+  2
+);
+
+export const SAMPLE_WORKFLOW_YAML = `name: Release Pipeline
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: some-org/deploy-action@main
+      - run: echo "Deploying \${{ github.event.head_commit.message }}"`;

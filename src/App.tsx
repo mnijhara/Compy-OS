@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   FolderOpen,
   GitCompare,
+  Globe,
   History,
   Lock,
   Menu,
@@ -47,6 +48,7 @@ import {
 } from './utils/storage';
 import { AuditWorkspace } from './components/AuditWorkspace';
 import { RolloutGateView } from './components/RolloutGateView';
+import { ExternalAuditView } from './components/ExternalAuditView';
 import { SelfAssessmentView } from './components/SelfAssessmentView';
 import { PolicyRulesView } from './components/PolicyRulesView';
 import { AuditHistoryView } from './components/AuditHistoryView';
@@ -55,11 +57,12 @@ import { LocalIntakeModal } from './components/LocalIntakeModal';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
 
-type NavSection = 'workspace' | 'rollout' | 'selfcheck' | 'policy' | 'history' | 'privacy';
+type NavSection = 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'workspace', label: 'Audit Workspace', icon: Shield },
   { id: 'rollout', label: 'Rollout Gate', icon: GitCompare },
+  { id: 'external', label: 'Website & GitHub', icon: Globe },
   { id: 'selfcheck', label: 'Ethical Testing', icon: ShieldCheck },
   { id: 'policy', label: 'Policy & Rules', icon: SlidersHorizontal },
   { id: 'history', label: 'Audit History', icon: History },
@@ -429,7 +432,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.3.0 · Rulepack {RULE_PACK_VERSION}
+            v1.4.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>
@@ -552,6 +555,12 @@ export default function App() {
               policy={policy}
               suppressions={suppressions}
               onRecordRollout={handleRecordRollout}
+            />
+          )}
+          {activeNav === 'external' && (
+            <ExternalAuditView
+              activeReport={activeReport}
+              onOpenCodeAudit={() => setActiveNav('workspace')}
             />
           )}
           {activeNav === 'selfcheck' && (
