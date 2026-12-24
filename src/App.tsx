@@ -445,7 +445,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.5.0 · Rulepack {RULE_PACK_VERSION}
+            v1.6.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>

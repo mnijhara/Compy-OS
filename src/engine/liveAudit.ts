@@ -6,6 +6,7 @@ export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
 
 export interface ExternalFinding {
   id: string;
+  code?: string;
   source: 'headers' | 'tls' | 'redirects' | 'discovery' | 'github' | 'workflow';
   severity: FindingSeverity;
   title: string;
@@ -145,6 +146,7 @@ export function generateGitHubQuickCommand(slug: string): string {
 function mapHeaderFinding(h: HeaderAuditFinding): ExternalFinding {
   return {
     id: h.id,
+    code: h.id.toUpperCase(),
     source: 'headers',
     severity: h.severity,
     title: h.title,
@@ -267,6 +269,7 @@ export function auditWebsiteSnapshot(input: {
   if (!isHttps && hostname !== 'localhost') {
     findings.push({
       id: 'web-no-https',
+      code: 'WEB-HTTPS-001',
       source: 'redirects',
       severity: 'critical',
       title: 'Target URL uses plaintext HTTP instead of HTTPS',
@@ -283,6 +286,7 @@ export function auditWebsiteSnapshot(input: {
   if (statusChain.length > 3) {
     findings.push({
       id: 'web-long-redirects',
+      code: 'WEB-REDIR-001',
       source: 'redirects',
       severity: 'low',
       title: `Long HTTP redirect chain (${statusChain.length - 1} hops)`,
@@ -295,6 +299,7 @@ export function auditWebsiteSnapshot(input: {
     if (/\b403\b/.test(finalStatus)) {
       findings.push({
         id: 'web-403-challenge',
+        code: 'WEB-REDIR-002',
         source: 'redirects',
         severity: 'low',
         title: 'Endpoint returned HTTP 403 (bot protection / WAF or access restriction)',
@@ -312,6 +317,7 @@ export function auditWebsiteSnapshot(input: {
     if (/TLSv?1\.[01]\b|SSLv/i.test(effectiveTlsProtocol)) {
       findings.push({
         id: 'web-tls-legacy',
+        code: 'WEB-TLS-001',
         source: 'tls',
         severity: 'high',
         title: `Deprecated TLS protocol negotiated (${effectiveTlsProtocol})`,
@@ -329,6 +335,7 @@ export function auditWebsiteSnapshot(input: {
     if (effectiveTlsDays <= 0) {
       findings.push({
         id: 'web-tls-expired',
+        code: 'WEB-TLS-002',
         source: 'tls',
         severity: 'critical',
         title: 'TLS certificate has expired',
@@ -339,6 +346,7 @@ export function auditWebsiteSnapshot(input: {
     } else if (effectiveTlsDays < 14) {
       findings.push({
         id: 'web-tls-expiring-soon',
+        code: 'WEB-TLS-003',
         source: 'tls',
         severity: 'high',
         title: `TLS certificate expires in ${effectiveTlsDays} day(s)`,
@@ -349,6 +357,7 @@ export function auditWebsiteSnapshot(input: {
     } else if (effectiveTlsDays < 30) {
       findings.push({
         id: 'web-tls-expiring',
+        code: 'WEB-TLS-004',
         source: 'tls',
         severity: 'medium',
         title: `TLS certificate expires in ${effectiveTlsDays} days`,
@@ -371,6 +380,7 @@ export function auditWebsiteSnapshot(input: {
         if (!Number.isNaN(expMs) && expMs < Date.now()) {
           findings.push({
             id: 'web-security-txt-expired',
+            code: 'WEB-SECTXT-001',
             source: 'discovery',
             severity: 'low',
             title: 'security.txt Expires timestamp is in the past',
@@ -383,6 +393,7 @@ export function auditWebsiteSnapshot(input: {
     } else {
       findings.push({
         id: 'web-security-txt-incomplete',
+        code: 'WEB-SECTXT-002',
         source: 'discovery',
         severity: 'low',
         title: 'security.txt missing required Contact: directive',
@@ -395,6 +406,7 @@ export function auditWebsiteSnapshot(input: {
   } else if (headerResult.parsedHeaderCount > 0) {
     findings.push({
       id: 'web-security-txt-missing',
+      code: 'WEB-SECTXT-003',
       source: 'discovery',
       severity: 'low',
       title: 'No /.well-known/security.txt provided',
@@ -416,6 +428,7 @@ export function auditWebsiteSnapshot(input: {
     if (sensitive.length > 0) {
       findings.push({
         id: 'web-robots-disclosure',
+        code: 'WEB-ROBOTS-001',
         source: 'discovery',
         severity: 'low',
         title: 'robots.txt lists sensitive internal paths',
@@ -456,6 +469,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
   ) {
     findings.push({
       id: `gha-pr-target-${filePath}`,
+      code: 'GHA-001',
       source: 'workflow',
       severity: 'critical',
       title: 'Dangerous pull_request_target checking out untrusted PR head code',
@@ -474,6 +488,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
     ) {
       findings.push({
         id: `gha-inj-${filePath}-${idx + 1}`,
+        code: 'GHA-002',
         source: 'workflow',
         severity: 'high',
         title: 'Potential GitHub Actions script injection from untrusted event field',
@@ -488,6 +503,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
   if (/permissions:\s*write-all/i.test(content)) {
     findings.push({
       id: `gha-perm-write-all-${filePath}`,
+      code: 'GHA-003',
       source: 'workflow',
       severity: 'high',
       title: 'Workflow grants overly broad permissions: write-all',
@@ -499,6 +515,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
   } else if (!/^\s*permissions:/m.test(content)) {
     findings.push({
       id: `gha-perm-missing-${filePath}`,
+      code: 'GHA-003',
       source: 'workflow',
       severity: 'medium',
       title: 'Workflow omits explicit least-privilege permissions: block',
@@ -520,6 +537,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
     if (/^(?:main|master|HEAD|latest)$/i.test(ref)) {
       findings.push({
         id: `gha-mutable-${filePath}-${idx + 1}`,
+        code: 'GHA-004',
         source: 'workflow',
         severity: 'high',
         title: `Action pinned to mutable branch (${actionRef})`,
@@ -530,6 +548,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
     } else if (!/^[0-9a-f]{40}$/i.test(ref)) {
       findings.push({
         id: `gha-tag-pin-${filePath}-${idx + 1}`,
+        code: 'GHA-004',
         source: 'workflow',
         severity: 'low',
         title: `Action pinned to tag instead of commit SHA (${actionRef})`,
@@ -547,6 +566,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
     if (/\b(?:curl|wget)\b[^|#\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b/i.test(t)) {
       findings.push({
         id: `gha-curl-pipe-${filePath}-${idx + 1}`,
+        code: 'GHA-005',
         source: 'workflow',
         severity: 'high',
         title: 'Remote script piped directly to shell without checksum verification',
@@ -561,6 +581,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
   if (/id-token:\s*write/i.test(content) && !/^\s*environment:/m.test(content)) {
     findings.push({
       id: `gha-oidc-no-env-${filePath}`,
+      code: 'GHA-006',
       source: 'workflow',
       severity: 'medium',
       title: 'OIDC id-token: write granted without an explicit environment: gate',
@@ -574,6 +595,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
   if (/^\s*jobs:/m.test(content) && !/^\s*timeout-minutes:/m.test(content)) {
     findings.push({
       id: `gha-no-timeout-${filePath}`,
+      code: 'GHA-007',
       source: 'workflow',
       severity: 'low',
       title: 'Workflow omits timeout-minutes: (hung jobs default to 6 hours)',
@@ -621,6 +643,7 @@ export function auditGitHubRepoJson(
   if (archived) {
     findings.push({
       id: 'gh-archived',
+      code: 'GH-ARCH-001',
       source: 'github',
       severity: 'low',
       title: 'Repository is archived (no active patches)',
@@ -637,6 +660,7 @@ export function auditGitHubRepoJson(
   if (!isPrivate && (!license || license === 'NOASSERTION')) {
     findings.push({
       id: 'gh-license-missing',
+      code: 'GH-LIC-001',
       source: 'github',
       severity: 'low',
       title: 'Public repository lacks a clear SPDX license',
@@ -657,6 +681,7 @@ export function auditGitHubRepoJson(
     } else {
       findings.push({
         id: 'gh-secret-scanning-off',
+        code: 'GH-SEC-001',
         source: 'github',
         severity: 'high',
         title: 'GitHub Secret Scanning is disabled or not confirmed',
@@ -671,6 +696,7 @@ export function auditGitHubRepoJson(
     } else {
       findings.push({
         id: 'gh-push-protection-off',
+        code: 'GH-SEC-002',
         source: 'github',
         severity: 'high',
         title: 'Secret Scanning Push Protection is disabled',
@@ -685,6 +711,7 @@ export function auditGitHubRepoJson(
     } else {
       findings.push({
         id: 'gh-dependabot-off',
+        code: 'GH-DEP-001',
         source: 'github',
         severity: 'medium',
         title: 'Dependabot Security Updates not enabled',
@@ -696,6 +723,7 @@ export function auditGitHubRepoJson(
   } else {
     findings.push({
       id: 'gh-security-metadata-missing',
+      code: 'GH-META-001',
       source: 'github',
       severity: 'medium',
       title: 'security_and_analysis metadata unavailable (public/unauthenticated view)',
@@ -715,6 +743,7 @@ export function auditGitHubRepoJson(
       if (bp.required_reviews === 0 || bp.required_reviews === false) {
         findings.push({
           id: 'gh-no-pr-reviews',
+          code: 'GH-BP-002',
           source: 'github',
           severity: 'high',
           title: `Default branch "${defaultBranch}" does not require PR reviews`,
@@ -728,6 +757,7 @@ export function auditGitHubRepoJson(
       if (bp.allow_force_pushes === true) {
         findings.push({
           id: 'gh-force-push',
+          code: 'GH-BP-003',
           source: 'github',
           severity: 'high',
           title: `Force pushes allowed on "${defaultBranch}"`,
@@ -739,6 +769,7 @@ export function auditGitHubRepoJson(
       if (bp.required_status_checks === false) {
         findings.push({
           id: 'gh-no-status-checks',
+          code: 'GH-BP-004',
           source: 'github',
           severity: 'medium',
           title: `Required CI status checks not enforced on "${defaultBranch}"`,
@@ -750,6 +781,7 @@ export function auditGitHubRepoJson(
     } else if (bp.protected === false) {
       findings.push({
         id: 'gh-unprotected-branch',
+        code: 'GH-BP-001',
         source: 'github',
         severity: 'critical',
         title: `Default branch "${defaultBranch}" has no branch protection`,
@@ -764,6 +796,7 @@ export function auditGitHubRepoJson(
   if (typeof parsed.open_dependabot_alerts === 'number' && parsed.open_dependabot_alerts > 0) {
     findings.push({
       id: 'gh-open-dependabot',
+      code: 'GH-DEP-002',
       source: 'github',
       severity: parsed.open_dependabot_alerts >= 5 ? 'high' : 'medium',
       title: `${parsed.open_dependabot_alerts} open Dependabot security alert(s)`,
@@ -967,7 +1000,7 @@ export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
     ...(result.findings.length === 0
       ? ['No website hardening issues detected in this snapshot.']
       : result.findings.map((f) =>
-          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
+          `- **[${f.severity.toUpperCase()}]${f.code ? ` \`${f.code}\`` : ''} ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
         )),
     '',
     '## Passed Checks',
@@ -1014,7 +1047,7 @@ export function exportGitHubAuditMarkdown(result: GitHubAuditResult): string {
     ...(result.findings.length === 0
       ? ['No governance or workflow issues detected.']
       : result.findings.map((f) =>
-          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
+          `- **[${f.severity.toUpperCase()}]${f.code ? ` \`${f.code}\`` : ''} ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
         )),
     '',
     '## Passed Checks',

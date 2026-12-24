@@ -9,10 +9,12 @@ import {
   Globe,
   Lock,
   Printer,
+  Search,
   ShieldCheck,
   Terminal,
   Upload,
 } from 'lucide-react';
+import { redactSecrets } from '../engine/export';
 import {
   SAMPLE_GITHUB_AUDIT_JSON,
   SAMPLE_WEBSITE_SNAPSHOT,
@@ -37,7 +39,7 @@ import {
   type GitHubAuditResult,
   type SecurityGrade,
 } from '../engine/liveAudit';
-import type { AuditReport } from '../engine/types';
+import type { AuditReport, FindingSeverity } from '../engine/types';
 import type { ExternalAuditState } from '../utils/storage';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { SeverityText } from './SeverityLabel';
@@ -70,6 +72,8 @@ export function ExternalAuditView({
   const [mode, setMode] = useState<AuditMode>('website');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [syncedNotice, setSyncedNotice] = useState(false);
+  const [findingQuery, setFindingQuery] = useState('');
+  const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all');
 
   // Persisted Website & GitHub Audit state
   const { targetUrl, webSnapshot, repoInput, ghJsonInput, workflowInput } = externalState;
@@ -187,7 +191,20 @@ export function ExternalAuditView({
     }
   }
 
-  function renderFindingsList(findings: ExternalFinding[]) {
+  function buildExternalTicket(f: ExternalFinding, targetLabel: string): string {
+    const codeTag = f.code ? `[${f.code}] ` : '';
+    return [
+      `### ${f.severity.toUpperCase()} — ${codeTag}${f.title}`,
+      `- **Target:** ${targetLabel}`,
+      `- **Source:** ${f.source}`,
+      `- **Observed:** \`${redactSecrets(f.observed)}\``,
+      `- **Impact:** ${f.impact}`,
+      `- **Remediation:** ${f.remediation}`,
+      ...(f.fixCommand ? ['```', redactSecrets(f.fixCommand), '```'] : []),
+    ].join('\n');
+  }
+
+  function renderFindingsList(findings: ExternalFinding[], targetLabel: string) {
     if (findings.length === 0) {
       return (
         <div className="p-6 bg-[#ECFDF5]/70 border border-[#A7F3D0] rounded-lg flex items-center gap-2.5 text-xs text-[#047857]">
@@ -196,56 +213,131 @@ export function ExternalAuditView({
         </div>
       );
     }
+
+    const q = findingQuery.trim().toLowerCase();
+    const filtered = findings.filter((f) => {
+      if (severityFilter !== 'all' && f.severity !== severityFilter) return false;
+      if (!q) return true;
+      return (
+        (f.code?.toLowerCase().includes(q) ?? false) ||
+        f.title.toLowerCase().includes(q) ||
+        f.observed.toLowerCase().includes(q) ||
+        f.source.toLowerCase().includes(q)
+      );
+    });
+
     return (
-      <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden bg-white">
-        {findings.map((f) => (
-          <div key={f.id} className="p-4 space-y-2 text-xs hover:bg-slate-50/70 transition-colors">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <SeverityText severity={f.severity} />
-                <span className="text-slate-300" aria-hidden="true">/</span>
-                <span className="font-semibold text-slate-900">{f.title}</span>
-              </div>
-              <span className="px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-600 bg-slate-100 rounded">
-                {f.source}
-              </span>
-            </div>
-            <p className="text-slate-600 leading-relaxed">
-              <strong className="font-medium text-slate-800">Observed:</strong>{' '}
-              <code className="font-mono text-[11px] break-all">{f.observed}</code>
-            </p>
-            <p className="text-slate-600 leading-relaxed">
-              <strong className="font-medium text-slate-800">Impact:</strong> {f.impact}
-            </p>
-            <p className="text-slate-700 leading-relaxed">
-              <strong className="font-medium text-slate-900">Fix:</strong> {f.remediation}
-            </p>
-            {f.fixCommand && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-md">
-                <code className="font-mono text-[11px] text-slate-800 whitespace-pre-wrap break-all">
-                  {f.fixCommand}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => copyWithFeedback(`fix-${f.id}`, f.fixCommand!)}
-                  className="no-print inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start sm:self-center"
-                >
-                  {copiedKey === `fix-${f.id}` ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      Copy
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
+      <div className="space-y-3">
+        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <input
+              type="search"
+              value={findingQuery}
+              onChange={(e) => setFindingQuery(e.target.value)}
+              placeholder="Filter code, title, or observed..."
+              aria-label="Filter external audit findings"
+              className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+            />
           </div>
-        ))}
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter findings by severity">
+            {(['all', 'critical', 'high', 'medium', 'low'] as const).map((sev) => (
+              <button
+                key={sev}
+                type="button"
+                onClick={() => setSeverityFilter(sev)}
+                className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
+                  severityFilter === sev
+                    ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {sev === 'all' ? `All (${findings.length})` : sev.charAt(0).toUpperCase() + sev.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="p-5 bg-white border border-dashed border-slate-300 rounded-lg text-center text-xs text-slate-600">
+            No findings match your current filter.
+          </div>
+        ) : (
+          <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden bg-white">
+            {filtered.map((f) => (
+              <div key={f.id} className="p-4 space-y-2 text-xs hover:bg-slate-50/70 transition-colors">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <SeverityText severity={f.severity} />
+                    {f.code && (
+                      <span className="px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] rounded">
+                        {f.code}
+                      </span>
+                    )}
+                    <span className="text-slate-300" aria-hidden="true">/</span>
+                    <span className="font-semibold text-slate-900">{f.title}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => copyWithFeedback(`ticket-${f.id}`, buildExternalTicket(f, targetLabel))}
+                      className="no-print inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
+                    >
+                      {copiedKey === `ticket-${f.id}` ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          Copy Ticket
+                        </>
+                      )}
+                    </button>
+                    <span className="px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-600 bg-slate-100 rounded">
+                      {f.source}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-slate-600 leading-relaxed">
+                  <strong className="font-medium text-slate-800">Observed:</strong>{' '}
+                  <code className="font-mono text-[11px] break-all">{redactSecrets(f.observed)}</code>
+                </p>
+                <p className="text-slate-600 leading-relaxed">
+                  <strong className="font-medium text-slate-800">Impact:</strong> {f.impact}
+                </p>
+                <p className="text-slate-700 leading-relaxed">
+                  <strong className="font-medium text-slate-900">Fix:</strong> {f.remediation}
+                </p>
+                {f.fixCommand && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-md">
+                    <code className="font-mono text-[11px] text-slate-800 whitespace-pre-wrap break-all">
+                      {f.fixCommand}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => copyWithFeedback(`fix-${f.id}`, f.fixCommand!)}
+                      className="no-print inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start sm:self-center"
+                    >
+                      {copiedKey === `fix-${f.id}` ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -367,24 +459,52 @@ export function ExternalAuditView({
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              triggerLocalDownload(
-                `comply-os-infosec-dossier-${webResult.hostname}.md`,
-                exportUnifiedInfoSecDossierMarkdown({
-                  codeReport: activeReport,
-                  websiteResult: webResult,
-                  githubResult: ghResult,
-                }),
-                'text/markdown'
-              )
-            }
-            className="no-print inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-lg whitespace-nowrap transition-colors"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Export InfoSec Dossier
-          </button>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                copyWithFeedback(
+                  'dossier',
+                  exportUnifiedInfoSecDossierMarkdown({
+                    codeReport: activeReport,
+                    websiteResult: webResult,
+                    githubResult: ghResult,
+                  })
+                )
+              }
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap transition-colors"
+            >
+              {copiedKey === 'dossier' ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  Copy Dossier
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerLocalDownload(
+                  `comply-os-infosec-dossier-${webResult.hostname}.md`,
+                  exportUnifiedInfoSecDossierMarkdown({
+                    codeReport: activeReport,
+                    websiteResult: webResult,
+                    githubResult: ghResult,
+                  }),
+                  'text/markdown'
+                )
+              }
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-lg whitespace-nowrap transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Export InfoSec Dossier
+            </button>
+          </div>
         </div>
 
         <div className="px-6 py-3 bg-[#F8FAFF] flex items-start gap-2.5 text-xs text-slate-600">
@@ -618,7 +738,7 @@ export function ExternalAuditView({
                 </div>
               </div>
 
-              {renderFindingsList(webResult.findings)}
+              {renderFindingsList(webResult.findings, webResult.hostname)}
 
               {webResult.passedChecks.length > 0 && (
                 <div className="p-4 bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-lg text-xs text-slate-700">
@@ -915,7 +1035,7 @@ export function ExternalAuditView({
                     </div>
                   </div>
 
-                  {renderFindingsList(ghResult.findings)}
+                  {renderFindingsList(ghResult.findings, ghResult.repo)}
 
                   {ghResult.passedChecks.length > 0 && (
                     <div className="p-4 bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-lg text-xs text-slate-700">
