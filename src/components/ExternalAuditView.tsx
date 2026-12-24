@@ -21,8 +21,10 @@ import {
   auditGitHubRepoJson,
   auditWebsiteSnapshot,
   auditWorkspaceWorkflows,
+  exportGitHubAuditJson,
   exportGitHubAuditMarkdown,
   exportUnifiedInfoSecDossierMarkdown,
+  exportWebsiteAuditJson,
   exportWebsiteAuditMarkdown,
   generateGitHubAuditScript,
   generateGitHubQuickCommand,
@@ -36,11 +38,15 @@ import {
   type SecurityGrade,
 } from '../engine/liveAudit';
 import type { AuditReport } from '../engine/types';
+import type { ExternalAuditState } from '../utils/storage';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { SeverityText } from './SeverityLabel';
 
 interface ExternalAuditViewProps {
   activeReport: AuditReport;
+  externalState: ExternalAuditState;
+  onChangeExternalState: (next: ExternalAuditState) => void;
+  onSyncHeadersToSelfCheck: (headers: string) => void;
   onOpenCodeAudit: () => void;
 }
 
@@ -54,28 +60,45 @@ function gradeBadgeClasses(grade: SecurityGrade): string {
   return 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]';
 }
 
-export function ExternalAuditView({ activeReport, onOpenCodeAudit }: ExternalAuditViewProps) {
+export function ExternalAuditView({
+  activeReport,
+  externalState,
+  onChangeExternalState,
+  onSyncHeadersToSelfCheck,
+  onOpenCodeAudit,
+}: ExternalAuditViewProps) {
   const [mode, setMode] = useState<AuditMode>('website');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [syncedNotice, setSyncedNotice] = useState(false);
 
-  // Website Audit state
-  const [targetUrl, setTargetUrl] = useState('https://complyos.online');
+  // Persisted Website & GitHub Audit state
+  const { targetUrl, webSnapshot, repoInput, ghJsonInput, workflowInput } = externalState;
   const [webAuthorized, setWebAuthorized] = useState(true);
-  const [webSnapshot, setWebSnapshot] = useState(SAMPLE_WEBSITE_SNAPSHOT);
   const [snippetTab, setSnippetTab] = useState<SnippetPlatform>('nginx');
   const webFileInputRef = useRef<HTMLInputElement>(null);
 
-  // GitHub Audit state
-  const [repoInput, setRepoInput] = useState('mnijhara/Compy-OS');
-  const [ghJsonInput, setGhJsonInput] = useState(SAMPLE_GITHUB_AUDIT_JSON);
-  const [workflowInput, setWorkflowInput] = useState('');
   const [ghParseError, setGhParseError] = useState<string | null>(null);
   const ghFileInputRef = useRef<HTMLInputElement>(null);
+
+  const patchState = (patch: Partial<ExternalAuditState>) =>
+    onChangeExternalState({ ...externalState, ...patch });
+  const setTargetUrl = (v: string) => patchState({ targetUrl: v });
+  const setWebSnapshot = (v: string) => patchState({ webSnapshot: v });
+  const setRepoInput = (v: string) => patchState({ repoInput: v });
+  const setGhJsonInput = (v: string) => patchState({ ghJsonInput: v });
+  const setWorkflowInput = (v: string) => patchState({ workflowInput: v });
 
   function copyWithFeedback(key: string, text: string) {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1600);
+  }
+
+  function handleSyncHeaders() {
+    if (!webResult.finalHeaders.trim()) return;
+    onSyncHeadersToSelfCheck(webResult.finalHeaders);
+    setSyncedNotice(true);
+    setTimeout(() => setSyncedNotice(false), 2000);
   }
 
   const urlCheck = useMemo(() => validateAuditUrl(targetUrl), [targetUrl]);
@@ -397,11 +420,43 @@ export function ExternalAuditView({ activeReport, onOpenCodeAudit }: ExternalAud
               <div className="no-print flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={!webResult.finalHeaders.trim()}
+                  onClick={handleSyncHeaders}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-md whitespace-nowrap disabled:opacity-40"
+                >
+                  {syncedNotice ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                      Synced
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      Sync to Ethical Testing
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => window.print()}
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                   Print / PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerLocalDownload(
+                      `comply-os-web-${webResult.hostname}.json`,
+                      exportWebsiteAuditJson(webResult),
+                      'application/json'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Export JSON
                 </button>
                 <button
                   type="button"
@@ -638,20 +693,36 @@ export function ExternalAuditView({ activeReport, onOpenCodeAudit }: ExternalAud
                   Print / PDF
                 </button>
                 {ghResult && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerLocalDownload(
-                        `comply-os-github-${ghResult.repo.replace('/', '-')}.md`,
-                        exportGitHubAuditMarkdown(ghResult),
-                        'text/markdown'
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    Export Report
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerLocalDownload(
+                          `comply-os-github-${ghResult.repo.replace('/', '-')}.json`,
+                          exportGitHubAuditJson(ghResult),
+                          'application/json'
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      Export JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerLocalDownload(
+                          `comply-os-github-${ghResult.repo.replace('/', '-')}.md`,
+                          exportGitHubAuditMarkdown(ghResult),
+                          'text/markdown'
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      Export Report
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -718,10 +789,12 @@ export function ExternalAuditView({ activeReport, onOpenCodeAudit }: ExternalAud
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setGhJsonInput('');
-                  setWorkflowInput(workspaceWorkflows.workflowFiles[0].content);
-                }}
+                onClick={() =>
+                  patchState({
+                    ghJsonInput: '',
+                    workflowInput: workspaceWorkflows.workflowFiles[0].content,
+                  })
+                }
                 className="font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap"
               >
                 Inspect in Workflow Auditor →
@@ -749,8 +822,7 @@ export function ExternalAuditView({ activeReport, onOpenCodeAudit }: ExternalAud
                     <button
                       type="button"
                       onClick={() => {
-                        setGhJsonInput(SAMPLE_GITHUB_AUDIT_JSON);
-                        setWorkflowInput('');
+                        patchState({ ghJsonInput: SAMPLE_GITHUB_AUDIT_JSON, workflowInput: '' });
                         setGhParseError(null);
                       }}
                       className="px-2 py-1 text-[11px] font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded"

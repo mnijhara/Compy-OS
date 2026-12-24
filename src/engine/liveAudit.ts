@@ -1,3 +1,4 @@
+import { redactSecrets } from './export';
 import { auditSecurityHeaders, type HeaderAuditFinding, type HeaderAuditResult } from './selfAssessment';
 import type { FindingSeverity, LocalFile } from './types';
 
@@ -21,6 +22,7 @@ export interface WebsiteAuditResult {
   score: number;
   grade: SecurityGrade;
   statusChain: string[];
+  finalHeaders: string;
   headerResult: HeaderAuditResult;
   findings: ExternalFinding[];
   passedChecks: string[];
@@ -434,6 +436,7 @@ export function auditWebsiteSnapshot(input: {
     score,
     grade,
     statusChain,
+    finalHeaders: finalHeaderBlock.trim(),
     headerResult,
     findings,
     passedChecks,
@@ -474,7 +477,7 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
         source: 'workflow',
         severity: 'high',
         title: 'Potential GitHub Actions script injection from untrusted event field',
-        observed: `${filePath}:${idx + 1} — ${t.slice(0, 120)}`,
+        observed: `${filePath}:${idx + 1} — ${redactSecrets(t.slice(0, 120))}`,
         impact: 'Malicious PR titles, branch names, or issue comments can execute arbitrary shell commands in CI.',
         remediation: 'Pass event values via env: variables and quote "$VAR" inside run: blocks instead of ${{ ... }} interpolation.',
       });
@@ -536,6 +539,50 @@ export function auditGitHubActionsYaml(filePath: string, content: string): Exter
       });
     }
   });
+
+  // GHA-005: Remote script piped directly into shell (curl|sh, wget|bash)
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if (t.startsWith('#')) return;
+    if (/\b(?:curl|wget)\b[^|#\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b/i.test(t)) {
+      findings.push({
+        id: `gha-curl-pipe-${filePath}-${idx + 1}`,
+        source: 'workflow',
+        severity: 'high',
+        title: 'Remote script piped directly to shell without checksum verification',
+        observed: `${filePath}:${idx + 1} — ${redactSecrets(t.slice(0, 120))}`,
+        impact: 'Compromised download endpoints or transient MITM responses execute arbitrary code inside CI runners.',
+        remediation: 'Download to a file, verify its SHA-256 checksum (or GPG signature), or install via a pinned action/package.',
+      });
+    }
+  });
+
+  // GHA-006: OIDC id-token: write without environment protection gate
+  if (/id-token:\s*write/i.test(content) && !/^\s*environment:/m.test(content)) {
+    findings.push({
+      id: `gha-oidc-no-env-${filePath}`,
+      source: 'workflow',
+      severity: 'medium',
+      title: 'OIDC id-token: write granted without an explicit environment: gate',
+      observed: filePath,
+      impact: 'Workflows may mint cloud federation tokens without environment approval or deployment branch restrictions.',
+      remediation: 'Scope id-token: write to the specific deploy job and attach a protected environment: with required reviewers.',
+    });
+  }
+
+  // GHA-007: Missing timeout-minutes on CI jobs
+  if (/^\s*jobs:/m.test(content) && !/^\s*timeout-minutes:/m.test(content)) {
+    findings.push({
+      id: `gha-no-timeout-${filePath}`,
+      source: 'workflow',
+      severity: 'low',
+      title: 'Workflow omits timeout-minutes: (hung jobs default to 6 hours)',
+      observed: filePath,
+      impact: 'Stalled builds or compromised processes consume runner minutes and delay release queues.',
+      remediation: 'Set explicit timeout-minutes: (e.g. 15 or 30) on every job.',
+      fixCommand: 'timeout-minutes: 15',
+    });
+  }
 
   return findings;
 }
@@ -920,13 +967,36 @@ export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
     ...(result.findings.length === 0
       ? ['No website hardening issues detected in this snapshot.']
       : result.findings.map((f) =>
-          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${f.observed}\`\n  - Fix: ${f.remediation}`
+          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
         )),
     '',
     '## Passed Checks',
     ...result.passedChecks.map((p) => `- ${p}`),
   ];
   return lines.join('\n');
+}
+
+export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
+  return JSON.stringify(
+    {
+      tool: 'Comply OS Website Audit',
+      exportedAt: new Date().toISOString(),
+      targetUrl: result.targetUrl,
+      hostname: result.hostname,
+      isHttps: result.isHttps,
+      score: result.score,
+      grade: result.grade,
+      statusChain: result.statusChain,
+      bySeverity: result.bySeverity,
+      findings: result.findings.map((f) => ({
+        ...f,
+        observed: redactSecrets(f.observed),
+      })),
+      passedChecks: result.passedChecks,
+    },
+    null,
+    2
+  );
 }
 
 export function exportGitHubAuditMarkdown(result: GitHubAuditResult): string {
@@ -944,13 +1014,36 @@ export function exportGitHubAuditMarkdown(result: GitHubAuditResult): string {
     ...(result.findings.length === 0
       ? ['No governance or workflow issues detected.']
       : result.findings.map((f) =>
-          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${f.observed}\`\n  - Fix: ${f.remediation}`
+          `- **[${f.severity.toUpperCase()}] ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
         )),
     '',
     '## Passed Checks',
     ...result.passedChecks.map((p) => `- ${p}`),
   ];
   return lines.join('\n');
+}
+
+export function exportGitHubAuditJson(result: GitHubAuditResult): string {
+  return JSON.stringify(
+    {
+      tool: 'Comply OS GitHub Audit',
+      exportedAt: new Date().toISOString(),
+      repo: result.repo,
+      visibility: result.visibility,
+      defaultBranch: result.defaultBranch,
+      workflowsScanned: result.workflowsScanned,
+      score: result.score,
+      grade: result.grade,
+      bySeverity: result.bySeverity,
+      findings: result.findings.map((f) => ({
+        ...f,
+        observed: redactSecrets(f.observed),
+      })),
+      passedChecks: result.passedChecks,
+    },
+    null,
+    2
+  );
 }
 
 export function exportUnifiedInfoSecDossierMarkdown(params: {

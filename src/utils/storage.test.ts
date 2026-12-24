@@ -10,6 +10,7 @@ import {
   saveScopeCharter,
   saveSavedHeaders,
   saveChecklistState,
+  saveExternalAuditState,
 } from './storage';
 import { DEFAULT_POLICY } from '../engine/rules';
 import { DEFAULT_SCOPE_CHARTER } from '../engine/selfAssessment';
@@ -97,6 +98,13 @@ test('exportAllLocalDataJson -> clearAllLocalData -> importAllLocalDataJson roun
       updatedAt: '2026-12-22T00:00:00.000Z',
     },
   };
+  const externalAudit = {
+    targetUrl: 'https://api.example.com',
+    webSnapshot: 'HTTP/2 200 OK',
+    repoInput: 'org/repo',
+    ghJsonInput: '{"full_name":"org/repo"}',
+    workflowInput: 'name: CI',
+  };
 
   savePolicy(customPolicy);
   saveSuppressions(suppressions);
@@ -104,22 +112,26 @@ test('exportAllLocalDataJson -> clearAllLocalData -> importAllLocalDataJson roun
   saveScopeCharter(charter);
   saveSavedHeaders('Strict-Transport-Security: max-age=31536000; includeSubDomains');
   saveChecklistState(checklist);
+  saveExternalAuditState(externalAudit);
 
   const backupJson = exportAllLocalDataJson();
   assert.ok(backupJson.includes('ORG-123'));
   assert.ok(backupJson.includes('fp_abc12345'));
+  assert.ok(backupJson.includes('api.example.com'));
 
   clearAllLocalData();
   assert.equal(store.size, 0, 'clearAllLocalData must remove all Comply OS keys');
 
   const restored = importAllLocalDataJson(backupJson);
-  assert.equal(restored.restoredKeyCount, 6);
+  assert.equal(restored.restoredKeyCount, 7);
   assert.deepEqual(restored.policy?.disabledRuleIds, ['REL-005']);
   assert.equal(restored.policy?.customRules?.[0].id, 'ORG-123');
   assert.equal(restored.suppressions?.[0].owner, 'ciso@company.com');
   assert.equal(restored.history?.[0].title, 'Core API');
   assert.equal(restored.charter?.targetName, 'Core Payments');
   assert.equal(restored.checklist?.['CHK-01']?.status, 'verified');
+  assert.equal(restored.externalAudit?.targetUrl, 'https://api.example.com');
+  assert.equal(restored.externalAudit?.repoInput, 'org/repo');
 });
 
 test('importAllLocalDataJson rejects invalid or unrecognized backup payloads', () => {

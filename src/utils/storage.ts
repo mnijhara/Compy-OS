@@ -1,11 +1,31 @@
 import { DEFAULT_POLICY } from '../engine/rules';
 import {
+  SAMPLE_GITHUB_AUDIT_JSON,
+  SAMPLE_WEBSITE_SNAPSHOT,
+} from '../engine/liveAudit';
+import {
   DEFAULT_SCOPE_CHARTER,
   SAMPLE_WEAK_HEADERS,
   type ChecklistStateMap,
   type ScopeCharter,
 } from '../engine/selfAssessment';
 import type { AuditPolicy, HistoryRecord, SuppressionEntry } from '../engine/types';
+
+export interface ExternalAuditState {
+  targetUrl: string;
+  webSnapshot: string;
+  repoInput: string;
+  ghJsonInput: string;
+  workflowInput: string;
+}
+
+export const DEFAULT_EXTERNAL_AUDIT_STATE: ExternalAuditState = {
+  targetUrl: 'https://complyos.online',
+  webSnapshot: SAMPLE_WEBSITE_SNAPSHOT,
+  repoInput: 'mnijhara/Compy-OS',
+  ghJsonInput: SAMPLE_GITHUB_AUDIT_JSON,
+  workflowInput: '',
+};
 
 const KEYS = {
   policy: 'comply_os_policy_v1',
@@ -14,9 +34,10 @@ const KEYS = {
   charter: 'comply_os_self_charter_v1',
   headers: 'comply_os_self_headers_v1',
   checklist: 'comply_os_self_checklist_v1',
+  externalAudit: 'comply_os_external_audit_v1',
 } as const;
 
-const LEGACY_KEYS: Record<keyof typeof KEYS, string> = {
+const LEGACY_KEYS: Partial<Record<keyof typeof KEYS, string>> = {
   policy: 'localgate_policy_v1',
   suppressions: 'localgate_suppressions_v1',
   history: 'localgate_history_v1',
@@ -28,7 +49,8 @@ const LEGACY_KEYS: Record<keyof typeof KEYS, string> = {
 function getItemWithLegacyFallback(name: keyof typeof KEYS): string | null {
   const current = localStorage.getItem(KEYS[name]);
   if (current !== null) return current;
-  return localStorage.getItem(LEGACY_KEYS[name]);
+  const legacyKey = LEGACY_KEYS[name];
+  return legacyKey ? localStorage.getItem(legacyKey) : null;
 }
 
 export function loadPolicy(): AuditPolicy {
@@ -170,6 +192,31 @@ export function saveChecklistState(state: ChecklistStateMap): void {
   }
 }
 
+export function loadExternalAuditState(): ExternalAuditState {
+  try {
+    const raw = localStorage.getItem(KEYS.externalAudit);
+    if (!raw) return DEFAULT_EXTERNAL_AUDIT_STATE;
+    const parsed = JSON.parse(raw) as Partial<ExternalAuditState>;
+    return {
+      targetUrl: typeof parsed.targetUrl === 'string' ? parsed.targetUrl : DEFAULT_EXTERNAL_AUDIT_STATE.targetUrl,
+      webSnapshot: typeof parsed.webSnapshot === 'string' ? parsed.webSnapshot : DEFAULT_EXTERNAL_AUDIT_STATE.webSnapshot,
+      repoInput: typeof parsed.repoInput === 'string' ? parsed.repoInput : DEFAULT_EXTERNAL_AUDIT_STATE.repoInput,
+      ghJsonInput: typeof parsed.ghJsonInput === 'string' ? parsed.ghJsonInput : DEFAULT_EXTERNAL_AUDIT_STATE.ghJsonInput,
+      workflowInput: typeof parsed.workflowInput === 'string' ? parsed.workflowInput : DEFAULT_EXTERNAL_AUDIT_STATE.workflowInput,
+    };
+  } catch {
+    return DEFAULT_EXTERNAL_AUDIT_STATE;
+  }
+}
+
+export function saveExternalAuditState(state: ExternalAuditState): void {
+  try {
+    localStorage.setItem(KEYS.externalAudit, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export function estimateLocalStorageBytes(): number {
   let total = 0;
   try {
@@ -212,7 +259,7 @@ export function clearAllLocalData(): void {
   try {
     const allKeys = [
       ...Object.values(KEYS),
-      ...Object.values(LEGACY_KEYS),
+      ...Object.values(LEGACY_KEYS).filter((k): k is string => Boolean(k)),
       'comply_os_briefing_notes_v1',
     ];
     for (const key of allKeys) {
@@ -231,6 +278,7 @@ export interface RestoredLocalBundle {
   charter?: ScopeCharter;
   headers?: string;
   checklist?: ChecklistStateMap;
+  externalAudit?: ExternalAuditState;
 }
 
 export function importAllLocalDataJson(raw: string): RestoredLocalBundle {
@@ -283,6 +331,18 @@ export function importAllLocalDataJson(raw: string): RestoredLocalBundle {
   if (dataMap[KEYS.checklist] && typeof dataMap[KEYS.checklist] === 'object' && !Array.isArray(dataMap[KEYS.checklist])) {
     result.checklist = dataMap[KEYS.checklist] as ChecklistStateMap;
     saveChecklistState(result.checklist);
+    result.restoredKeyCount++;
+  }
+  if (dataMap[KEYS.externalAudit] && typeof dataMap[KEYS.externalAudit] === 'object' && !Array.isArray(dataMap[KEYS.externalAudit])) {
+    const ext = dataMap[KEYS.externalAudit] as Partial<ExternalAuditState>;
+    result.externalAudit = {
+      targetUrl: typeof ext.targetUrl === 'string' ? ext.targetUrl : DEFAULT_EXTERNAL_AUDIT_STATE.targetUrl,
+      webSnapshot: typeof ext.webSnapshot === 'string' ? ext.webSnapshot : DEFAULT_EXTERNAL_AUDIT_STATE.webSnapshot,
+      repoInput: typeof ext.repoInput === 'string' ? ext.repoInput : DEFAULT_EXTERNAL_AUDIT_STATE.repoInput,
+      ghJsonInput: typeof ext.ghJsonInput === 'string' ? ext.ghJsonInput : DEFAULT_EXTERNAL_AUDIT_STATE.ghJsonInput,
+      workflowInput: typeof ext.workflowInput === 'string' ? ext.workflowInput : DEFAULT_EXTERNAL_AUDIT_STATE.workflowInput,
+    };
+    saveExternalAuditState(result.externalAudit);
     result.restoredKeyCount++;
   }
   if (typeof dataMap.comply_os_briefing_notes_v1 === 'string') {

@@ -32,18 +32,22 @@ import type {
   SuppressionEntry,
 } from './engine/types';
 import {
+  DEFAULT_EXTERNAL_AUDIT_STATE,
   loadChecklistState,
+  loadExternalAuditState,
   loadHistory,
   loadPolicy,
   loadSavedHeaders,
   loadScopeCharter,
   loadSuppressions,
   saveChecklistState,
+  saveExternalAuditState,
   saveHistory,
   savePolicy,
   saveSavedHeaders,
   saveScopeCharter,
   saveSuppressions,
+  type ExternalAuditState,
   type RestoredLocalBundle,
 } from './utils/storage';
 import { AuditWorkspace } from './components/AuditWorkspace';
@@ -105,6 +109,9 @@ export default function App() {
   const [checklistState, setChecklistState] = useState<ChecklistStateMap>(() =>
     loadChecklistState()
   );
+  const [externalAudit, setExternalAudit] = useState<ExternalAuditState>(() =>
+    loadExternalAuditState()
+  );
   const [sessionScanCount, setSessionScanCount] = useState(1);
   const [lastSkippedInfo, setLastSkippedInfo] = useState<{
     count: number;
@@ -158,6 +165,10 @@ export default function App() {
   useEffect(() => {
     saveChecklistState(checklistState);
   }, [checklistState]);
+
+  useEffect(() => {
+    saveExternalAuditState(externalAudit);
+  }, [externalAudit]);
 
   // Seed initial local history record once if completely empty on first launch
   useEffect(() => {
@@ -302,6 +313,7 @@ export default function App() {
     setCharter(DEFAULT_SCOPE_CHARTER);
     setRawHeaders(SAMPLE_WEAK_HEADERS);
     setChecklistState({});
+    setExternalAudit(DEFAULT_EXTERNAL_AUDIT_STATE);
     setActiveReport(
       runLocalAudit(rawBaselineSource.files, {
         projectName: rawBaselineSource.projectName,
@@ -321,6 +333,7 @@ export default function App() {
     if (bundle.charter) setCharter(bundle.charter);
     if (bundle.headers !== undefined) setRawHeaders(bundle.headers);
     if (bundle.checklist) setChecklistState(bundle.checklist);
+    if (bundle.externalAudit) setExternalAudit(bundle.externalAudit);
     setActiveReport(
       runLocalAudit(rawBaselineSource.files, {
         projectName: rawBaselineSource.projectName,
@@ -432,7 +445,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.4.0 · Rulepack {RULE_PACK_VERSION}
+            v1.5.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>
@@ -560,6 +573,9 @@ export default function App() {
           {activeNav === 'external' && (
             <ExternalAuditView
               activeReport={activeReport}
+              externalState={externalAudit}
+              onChangeExternalState={setExternalAudit}
+              onSyncHeadersToSelfCheck={(headers) => setRawHeaders(headers)}
               onOpenCodeAudit={() => setActiveNav('workspace')}
             />
           )}
