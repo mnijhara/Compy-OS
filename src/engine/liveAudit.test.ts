@@ -339,8 +339,8 @@ test('grades Email DNS (SPF, DMARC, DKIM, CAA), exports DPDP Rule 6 mappings, po
   assert.equal(codes.has('DNS-CAA-001'), true);
 
   const jsonExport = JSON.parse(exportWebsiteAuditJson(missingDns));
-  assert.equal(jsonExport.schemaVersion, '1.13.1');
-  assert.equal(jsonExport.scoringVersion, 'web-2026.12.2');
+  assert.equal(jsonExport.schemaVersion, '1.14.0');
+  assert.equal(jsonExport.scoringVersion, 'web-2026.12.3');
   assert.ok(jsonExport.scope.includes('email DNS'));
   const spfJson = jsonExport.findings.find((f: { code?: string }) => f.code === 'DNS-SPF-001');
   assert.ok(spfJson?.frameworks?.dpdpRule6.includes('Rule 6'));
@@ -465,3 +465,66 @@ test('flags duplicate SPF/DMARC as invalid PermError everywhere, gives sends-no-
   assert.ok(md.includes('Duplicate (2 records)'));
   assert.ok(!md.includes('| OK |'));
 });
+
+test('v1.14.0 detects SPF >10 lookups, deprecated ptr, DMARC pct=0/partial, invalid TLS cert, and missing http:// redirect', async () => {
+  const {
+    auditWebsiteSnapshot,
+    classifyDmarcStatus,
+    classifySpfStatus,
+    countSpfDnsLookups,
+    exportWebsiteAuditJson,
+  } = await import('./liveAudit');
+
+  const spf11 = 'v=spf1 include:a.com include:b.com include:c.com include:d.com include:e.com include:f.com include:g.com include:h.com include:i.com include:j.com include:k.com ~all';
+  assert.equal(countSpfDnsLookups(spf11), 11);
+
+  const audited = auditWebsiteSnapshot({
+    targetUrl: 'https://hardening.example.in',
+    rawHeaders: 'HTTP/2 200 OK\nStrict-Transport-Security: max-age=31536000; includeSubDomains',
+    tlsProtocol: 'TLSv1.3',
+    tlsDaysRemaining: 60,
+    tlsCertValid: false,
+    tlsCertError: 'self-signed certificate',
+    tlsIssuer: 'Untrusted Self-Signed',
+    httpRedirectsToHttps: false,
+    dns: {
+      domain: 'hardening.example.in',
+      spf: [spf11],
+      dmarc: ['v=DMARC1; p=reject; pct=25'],
+      caa: ['0 issue "letsencrypt.org"'],
+      dkimSelectorsFound: ['google'],
+      mxCount: 1,
+    },
+  });
+  const codes = new Set(audited.findings.map((f) => f.code));
+  assert.equal(codes.has('DNS-SPF-003'), true);
+  assert.equal(codes.has('DNS-DMARC-003'), true);
+  assert.equal(codes.has('WEB-TLS-005'), true);
+  assert.equal(codes.has('WEB-HTTPS-002'), true);
+  assert.equal(classifySpfStatus(audited.dns).label, 'Too many lookups (11/10)');
+  assert.equal(classifyDmarcStatus(audited.dns).state, 'partial');
+  assert.equal(classifyDmarcStatus(audited.dns).label, 'p=reject (25%)');
+
+  const exported = JSON.parse(exportWebsiteAuditJson(audited));
+  assert.equal(exported.tlsCertValid, false);
+  assert.equal(exported.tlsIssuer, 'Untrusted Self-Signed');
+  assert.equal(exported.httpRedirectsToHttps, false);
+
+  const ptrAndPctZero = auditWebsiteSnapshot({
+    targetUrl: 'https://legacy-dns.example.in',
+    rawHeaders: 'HTTP/2 200 OK\nStrict-Transport-Security: max-age=31536000; includeSubDomains',
+    dns: {
+      domain: 'legacy-dns.example.in',
+      spf: ['v=spf1 ptr ip4:203.0.113.1 ~all'],
+      dmarc: ['v=DMARC1; p=quarantine; pct=0'],
+      caa: [],
+      dkimSelectorsFound: [],
+      mxCount: 1,
+    },
+  });
+  assert.ok(ptrAndPctZero.findings.some((f) => f.code === 'DNS-SPF-004'));
+  assert.ok(ptrAndPctZero.findings.some((f) => f.id === 'dns-dmarc-pct-zero'));
+  assert.equal(classifyDmarcStatus(ptrAndPctZero.dns).state, 'monitor');
+  assert.equal(classifyDmarcStatus(ptrAndPctZero.dns).label, 'p=quarantine (pct=0%)');
+});
+

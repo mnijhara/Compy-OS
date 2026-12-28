@@ -9,7 +9,7 @@ import type { FindingSeverity, LocalFile } from './types';
 
 export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
 
-export const WEB_SCORING_VERSION = 'web-2026.12.2';
+export const WEB_SCORING_VERSION = 'web-2026.12.3';
 
 export interface EmailDnsInfo {
   domain: string;
@@ -22,10 +22,34 @@ export interface EmailDnsInfo {
 }
 
 export interface DnsCheckStatus {
-  state: 'na' | 'missing' | 'duplicate' | 'permissive' | 'neutral' | 'monitor' | 'ok' | 'enforced';
+  state: 'na' | 'missing' | 'duplicate' | 'permissive' | 'neutral' | 'monitor' | 'partial' | 'ok' | 'enforced';
   label: string;
   tone: 'ok' | 'warn' | 'bad' | 'muted';
   isIssue: boolean;
+}
+
+export function countSpfDnsLookups(spfRecord: string): number {
+  const tokens = spfRecord.trim().split(/\s+/);
+  let count = 0;
+  for (const raw of tokens) {
+    const t = raw.replace(/^[+\-~?]/, '').toLowerCase();
+    if (
+      t.startsWith('include:') ||
+      t.startsWith('exists:') ||
+      t.startsWith('redirect=') ||
+      t === 'a' ||
+      t.startsWith('a:') ||
+      t.startsWith('a/') ||
+      t === 'mx' ||
+      t.startsWith('mx:') ||
+      t.startsWith('mx/') ||
+      t === 'ptr' ||
+      t.startsWith('ptr:')
+    ) {
+      count++;
+    }
+  }
+  return count;
 }
 
 export function classifySpfStatus(dns?: EmailDnsInfo | null): DnsCheckStatus {
@@ -54,6 +78,10 @@ export function classifySpfStatus(dns?: EmailDnsInfo | null): DnsCheckStatus {
   if (/\?all\b/i.test(val)) {
     return { state: 'neutral', label: 'Weak (?all)', tone: 'warn', isIssue: true };
   }
+  const lookups = countSpfDnsLookups(val);
+  if (lookups > 10) {
+    return { state: 'neutral', label: `Too many lookups (${lookups}/10)`, tone: 'bad', isIssue: true };
+  }
   return {
     state: 'ok',
     label: noMail && /-all\b/i.test(val) ? 'OK (no mail)' : 'OK',
@@ -76,8 +104,19 @@ export function classifyDmarcStatus(dns?: EmailDnsInfo | null): DnsCheckStatus {
     };
   }
   const val = dns.dmarc[0];
-  if (/\bp\s*=\s*none\b/i.test(val)) {
+  const pMatch = /\bp\s*=\s*(none|quarantine|reject)\b/i.exec(val);
+  const policy = pMatch?.[1]?.toLowerCase() ?? 'none';
+  const pctMatch = /\bpct\s*=\s*(\d{1,3})\b/i.exec(val);
+  const pct = pctMatch ? Math.min(100, Math.max(0, parseInt(pctMatch[1], 10))) : 100;
+
+  if (policy === 'none') {
     return { state: 'monitor', label: 'p=none', tone: 'warn', isIssue: true };
+  }
+  if (pct === 0) {
+    return { state: 'monitor', label: `p=${policy} (pct=0%)`, tone: 'warn', isIssue: true };
+  }
+  if (pct < 100) {
+    return { state: 'partial', label: `p=${policy} (${pct}%)`, tone: 'warn', isIssue: true };
   }
   return { state: 'enforced', label: 'Enforced', tone: 'ok', isIssue: false };
 }
@@ -108,6 +147,10 @@ export interface WebsiteAuditResult {
   finalHeaders: string;
   tlsProtocol?: string;
   tlsDaysRemaining?: number | null;
+  tlsCertValid?: boolean | null;
+  tlsCertError?: string;
+  tlsIssuer?: string;
+  httpRedirectsToHttps?: boolean | null;
   dns?: EmailDnsInfo | null;
   headerResult: HeaderAuditResult;
   findings: ExternalFinding[];
@@ -283,6 +326,10 @@ export interface LiveWebsiteSnapshotPayload {
   rawHeaders: string;
   tlsProtocol: string;
   tlsDaysRemaining: number | null;
+  tlsCertValid?: boolean | null;
+  tlsCertError?: string;
+  tlsIssuer?: string;
+  httpRedirectsToHttps?: boolean | null;
   securityTxt: string;
   robotsTxt: string;
   dns?: EmailDnsInfo | null;
@@ -372,6 +419,10 @@ export async function runLiveWebsiteAudit(
       rawHeaders: typeof parsed.rawHeaders === 'string' ? parsed.rawHeaders : '',
       tlsProtocol: typeof parsed.tlsProtocol === 'string' ? parsed.tlsProtocol : '',
       tlsDaysRemaining: typeof parsed.tlsDaysRemaining === 'number' ? parsed.tlsDaysRemaining : null,
+      tlsCertValid: typeof parsed.tlsCertValid === 'boolean' ? parsed.tlsCertValid : null,
+      tlsCertError: typeof parsed.tlsCertError === 'string' ? parsed.tlsCertError : '',
+      tlsIssuer: typeof parsed.tlsIssuer === 'string' ? parsed.tlsIssuer : '',
+      httpRedirectsToHttps: typeof parsed.httpRedirectsToHttps === 'boolean' ? parsed.httpRedirectsToHttps : null,
       securityTxt: typeof parsed.securityTxt === 'string' ? parsed.securityTxt : '',
       robotsTxt: typeof parsed.robotsTxt === 'string' ? parsed.robotsTxt : '',
       dns: parseEmailDnsPayload(parsed.dns),
@@ -405,6 +456,7 @@ export async function submitDetailedAuditSubscription(
     plan: DetailedAuditPlan;
     grade?: SecurityGrade;
     score?: number;
+    note?: string;
   },
   fetchImpl: typeof fetch = fetch
 ): Promise<DetailedAuditSubscribeResult> {
@@ -422,6 +474,7 @@ export async function submitDetailedAuditSubscription(
         plan: input.plan,
         grade: input.grade ?? '',
         score: input.score ?? null,
+        ...(input.note?.trim() ? { note: input.note.trim().slice(0, 300) } : {}),
       }),
       signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(10000) : undefined,
     });
@@ -538,6 +591,10 @@ export function auditWebsiteSnapshot(input: {
   rawHeaders: string;
   tlsProtocol?: string;
   tlsDaysRemaining?: number | null;
+  tlsCertValid?: boolean | null;
+  tlsCertError?: string;
+  tlsIssuer?: string;
+  httpRedirectsToHttps?: boolean | null;
   securityTxt?: string;
   robotsTxt?: string;
   dns?: EmailDnsInfo | null;
@@ -551,6 +608,10 @@ export function auditWebsiteSnapshot(input: {
   let effectiveRaw = input.rawHeaders.trim();
   let effectiveTlsProtocol = input.tlsProtocol?.trim() || '';
   let effectiveTlsDays = input.tlsDaysRemaining ?? null;
+  let effectiveTlsCertValid: boolean | null = input.tlsCertValid ?? null;
+  let effectiveTlsCertError = input.tlsCertError?.trim() || '';
+  let effectiveTlsIssuer = input.tlsIssuer?.trim() || '';
+  let effectiveHttpRedirect: boolean | null = input.httpRedirectsToHttps ?? null;
   let effectiveSecurityTxt = input.securityTxt?.trim() || '';
   let effectiveRobotsTxt = input.robotsTxt?.trim() || '';
   let effectiveDns: EmailDnsInfo | null = input.dns ?? null;
@@ -568,6 +629,18 @@ export function auditWebsiteSnapshot(input: {
       }
       if (effectiveTlsDays === null && typeof parsed.tlsDaysRemaining === 'number') {
         effectiveTlsDays = parsed.tlsDaysRemaining;
+      }
+      if (effectiveTlsCertValid === null && typeof parsed.tlsCertValid === 'boolean') {
+        effectiveTlsCertValid = parsed.tlsCertValid;
+      }
+      if (!effectiveTlsCertError && typeof parsed.tlsCertError === 'string') {
+        effectiveTlsCertError = parsed.tlsCertError;
+      }
+      if (!effectiveTlsIssuer && typeof parsed.tlsIssuer === 'string') {
+        effectiveTlsIssuer = parsed.tlsIssuer;
+      }
+      if (effectiveHttpRedirect === null && typeof parsed.httpRedirectsToHttps === 'boolean') {
+        effectiveHttpRedirect = parsed.httpRedirectsToHttps;
       }
       if (!effectiveSecurityTxt && typeof parsed.securityTxt === 'string') {
         effectiveSecurityTxt = parsed.securityTxt;
@@ -842,11 +915,37 @@ export function auditWebsiteSnapshot(input: {
           remediation: 'Tighten ?all to ~all or -all once all legitimate sending services are listed.',
         });
       } else {
-        passedChecks.push(
-          noMail && /-all\b/i.test(spfVal)
-            ? `Null-sender SPF ("sends no mail") configured on ${dnsDomain} (${spfVal.slice(0, 90)})`
-            : `SPF record configured on ${dnsDomain} (${spfVal.slice(0, 90)})`
-        );
+        const spfLookups = countSpfDnsLookups(spfVal);
+        if (spfLookups > 10) {
+          findings.push({
+            id: 'dns-spf-lookups',
+            code: 'DNS-SPF-003',
+            source: 'dns',
+            severity: 'high',
+            title: `SPF exceeds RFC 7208 10-DNS-lookup limit (${spfLookups} lookups) on ${dnsDomain}`,
+            observed: spfVal,
+            impact: 'Mail servers return a PermError when an SPF record requires more than 10 DNS lookups (and included providers add even more).',
+            remediation: 'Remove unused include: entries or flatten static sender IPs into ip4:/ip6: mechanisms so total lookups stay at or below 10.',
+          });
+        } else {
+          passedChecks.push(
+            noMail && /-all\b/i.test(spfVal)
+              ? `Null-sender SPF ("sends no mail") configured on ${dnsDomain} (${spfVal.slice(0, 90)})`
+              : `SPF record configured on ${dnsDomain} (${spfLookups}/10 top-level lookups)`
+          );
+        }
+        if (/(?:^|\s)[+\-~?]?ptr(?::|\s|$)/i.test(spfVal)) {
+          findings.push({
+            id: 'dns-spf-ptr',
+            code: 'DNS-SPF-004',
+            source: 'dns',
+            severity: 'low',
+            title: `SPF uses deprecated ptr mechanism on ${dnsDomain}`,
+            observed: spfVal,
+            impact: 'RFC 7208 strongly discourages ptr because it is slow, unreliable, and can cause DNS lookup timeouts.',
+            remediation: 'Replace ptr with explicit ip4:/ip6: or include: directives for your mail servers.',
+          });
+        }
       }
     }
 
@@ -888,6 +987,10 @@ export function auditWebsiteSnapshot(input: {
       const dmarcVal = effectiveDns.dmarc[0];
       const policyMatch = /\bp\s*=\s*(none|quarantine|reject)\b/i.exec(dmarcVal);
       const policy = policyMatch?.[1]?.toLowerCase() ?? 'none';
+      const pctMatch = /\bpct\s*=\s*(\d{1,3})\b/i.exec(dmarcVal);
+      const pct = pctMatch ? Math.min(100, Math.max(0, parseInt(pctMatch[1], 10))) : 100;
+      const hasRua = /\brua\s*=\s*mailto:/i.test(dmarcVal);
+
       if (policy === 'none') {
         findings.push({
           id: 'dns-dmarc-none',
@@ -897,11 +1000,37 @@ export function auditWebsiteSnapshot(input: {
           title: `DMARC is in monitor-only mode (p=none) on ${dnsDomain}`,
           observed: dmarcVal,
           impact: 'p=none reports spoofing attempts but does not block or quarantine forged messages.',
-          remediation: 'After reviewing aggregate reports (rua=), advance the policy to p=quarantine and eventually p=reject.',
+          remediation: hasRua
+            ? 'After reviewing aggregate reports (rua=), advance the policy to p=quarantine and eventually p=reject.'
+            : `Add rua=mailto:dmarc@${dnsDomain} so you receive reports, then advance the policy to p=quarantine and p=reject.`,
           fixCommand: dmarcVal.replace(/\bp\s*=\s*none\b/i, 'p=quarantine'),
         });
+      } else if (pct === 0) {
+        findings.push({
+          id: 'dns-dmarc-pct-zero',
+          code: 'DNS-DMARC-003',
+          source: 'dns',
+          severity: 'medium',
+          title: `DMARC policy (${policy}) is disabled via pct=0 on ${dnsDomain}`,
+          observed: dmarcVal,
+          impact: 'Setting pct=0 tells mail receivers to apply your reject/quarantine policy to 0% of failing emails — effectively monitor-only.',
+          remediation: 'Gradually increase pct= (e.g., 10 → 50 → 100) once legitimate senders pass SPF/DKIM.',
+          fixCommand: dmarcVal.replace(/\bpct\s*=\s*0\b/i, 'pct=100'),
+        });
+      } else if (pct < 100) {
+        findings.push({
+          id: 'dns-dmarc-pct-partial',
+          code: 'DNS-DMARC-003',
+          source: 'dns',
+          severity: 'medium',
+          title: `DMARC policy (${policy}) only covers ${pct}% of mail (pct=${pct}) on ${dnsDomain}`,
+          observed: dmarcVal,
+          impact: `${100 - pct}% of failing spoofed messages are still not quarantined or rejected.`,
+          remediation: 'Once reports confirm no legitimate mail is failing, increase pct= to 100 for full enforcement.',
+          fixCommand: dmarcVal.replace(/\bpct\s*=\s*\d+/i, 'pct=100'),
+        });
       } else {
-        passedChecks.push(`DMARC policy enforced (${policy}) on _dmarc.${dnsDomain}`);
+        passedChecks.push(`DMARC policy enforced (${policy}, 100%) on _dmarc.${dnsDomain}`);
       }
     }
 
@@ -937,6 +1066,43 @@ export function auditWebsiteSnapshot(input: {
         fixCommand: `${dnsDomain}. CAA 0 issue "letsencrypt.org"`,
       });
     }
+  }
+
+  // TLS certificate trust / hostname verification check
+  if (isHttps && effectiveTlsCertValid === false) {
+    findings.push({
+      id: 'web-tls-invalid-cert',
+      code: 'WEB-TLS-005',
+      source: 'tls',
+      severity: 'critical',
+      title: 'TLS certificate failed trust or hostname verification',
+      observed: effectiveTlsCertError || 'Self-signed, untrusted chain, expired, or hostname mismatch',
+      impact: 'Visitors see full-page browser security warnings, API clients fail, and connections are vulnerable to interception.',
+      remediation: 'Install a valid certificate issued by a trusted CA matching the exact domain/SAN and include the full intermediate chain.',
+    });
+  } else if (isHttps && effectiveTlsCertValid === true) {
+    passedChecks.push(
+      effectiveTlsIssuer
+        ? `TLS certificate chain & hostname verified (issuer: ${effectiveTlsIssuer})`
+        : 'TLS certificate chain & hostname verified'
+    );
+  }
+
+  // Plaintext HTTP -> HTTPS redirect verification
+  if (isHttps && effectiveHttpRedirect === false) {
+    findings.push({
+      id: 'web-http-no-redirect',
+      code: 'WEB-HTTPS-002',
+      source: 'redirects',
+      severity: 'high',
+      title: 'Plaintext http:// serves HTTP 200 without redirecting to HTTPS',
+      observed: `http://${hostname}/ returned HTTP 200 instead of 301/302 to https://`,
+      impact: 'First-time visitors typing the domain without https:// browse unencrypted until HSTS is cached.',
+      remediation: 'Configure a permanent 301 redirect from port 80 (HTTP) to HTTPS for all routes.',
+      fixCommand: 'return 301 https://$host$request_uri;',
+    });
+  } else if (isHttps && effectiveHttpRedirect === true) {
+    passedChecks.push('Plaintext http:// redirects to HTTPS');
   }
 
   // Exposed sensitive/admin paths (read-only HEAD status codes with SPA canary guard)
@@ -1004,6 +1170,10 @@ export function auditWebsiteSnapshot(input: {
     finalHeaders: finalHeaderBlock.trim(),
     tlsProtocol: effectiveTlsProtocol || undefined,
     tlsDaysRemaining: effectiveTlsDays,
+    tlsCertValid: effectiveTlsCertValid,
+    tlsCertError: effectiveTlsCertError || undefined,
+    tlsIssuer: effectiveTlsIssuer || undefined,
+    httpRedirectsToHttps: effectiveHttpRedirect,
     dns: effectiveDns,
     headerResult,
     findings,
@@ -1601,7 +1771,7 @@ export function buildPortfolioGroupSummary(entries: PortfolioSiteEntry[]): Portf
     if (spf.state === 'duplicate') spfDuplicate.push(r.hostname);
     if (spf.state === 'permissive' || spf.state === 'neutral') spfWeak.push(r.hostname);
     if (dmarc.state === 'missing') dmarcMissing.push(r.hostname);
-    if (dmarc.state === 'monitor') dmarcMonitor.push(r.hostname);
+    if (dmarc.state === 'monitor' || dmarc.state === 'partial') dmarcMonitor.push(r.hostname);
     if (dmarc.state === 'duplicate') dmarcDuplicate.push(r.hostname);
     if (r.findings.some((f) => f.id === 'hdr-hsts-missing')) missingHsts++;
     if (r.findings.some((f) => f.id === 'hdr-csp-missing')) missingCsp++;
@@ -1829,7 +1999,7 @@ export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
 export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
   return JSON.stringify(
     {
-      schemaVersion: '1.13.1',
+      schemaVersion: '1.14.0',
       scoringVersion: result.scoringVersion,
       tool: 'Comply OS Website Audit',
       exportedAt: new Date().toISOString(),
@@ -1846,6 +2016,9 @@ export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
       statusChain: result.statusChain,
       tlsProtocol: result.tlsProtocol ?? null,
       tlsDaysRemaining: result.tlsDaysRemaining ?? null,
+      tlsCertValid: result.tlsCertValid ?? null,
+      tlsIssuer: result.tlsIssuer ?? null,
+      httpRedirectsToHttps: result.httpRedirectsToHttps ?? null,
       dns: result.dns ?? null,
       bySeverity: result.bySeverity,
       findings: result.findings.map((f) => ({

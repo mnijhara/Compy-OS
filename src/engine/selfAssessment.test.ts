@@ -158,3 +158,27 @@ test('summarizeChecklist and exportSelfAssessmentMarkdown/Json produce accurate 
   const chk02 = json.controls.find((c: { id: string }) => c.id === 'CHK-02');
   assert.equal(chk02.auditConflict, true);
 });
+
+test('auditSecurityHeaders enforces RFC 6265bis __Host- and __Secure- cookie prefixes', () => {
+  const bad = auditSecurityHeaders(`Strict-Transport-Security: max-age=31536000; includeSubDomains
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=()
+Cache-Control: no-store
+Set-Cookie: __Host-sid=abc; HttpOnly; Secure; SameSite=Lax; Domain=example.com; Path=/app
+Set-Cookie: __Secure-tok=xyz; HttpOnly; SameSite=Lax; Path=/`);
+  assert.ok(bad.findings.some((f) => f.id === 'hdr-cookie-prefix-0' && f.title.includes('__Host-')));
+  assert.ok(bad.findings.some((f) => f.id === 'hdr-cookie-prefix-1' && f.title.includes('__Secure-')));
+
+  const good = auditSecurityHeaders(`Strict-Transport-Security: max-age=31536000; includeSubDomains
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=()
+Cache-Control: no-store
+Set-Cookie: __Host-sid=abc; HttpOnly; Secure; SameSite=Lax; Path=/
+Set-Cookie: __Secure-tok=xyz; HttpOnly; Secure; SameSite=Lax; Path=/`);
+  assert.equal(good.findings.filter((f) => f.id.startsWith('hdr-cookie-prefix-')).length, 0);
+});
+

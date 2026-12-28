@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   FolderOpen,
   GitCompare,
@@ -52,16 +52,29 @@ import {
   type RestoredLocalBundle,
 } from './utils/storage';
 import { AuditWorkspace } from './components/AuditWorkspace';
-import { RolloutGateView } from './components/RolloutGateView';
 import { ExternalAuditView } from './components/ExternalAuditView';
-import { SelfAssessmentView } from './components/SelfAssessmentView';
-import { PolicyRulesView } from './components/PolicyRulesView';
-import { AuditHistoryView } from './components/AuditHistoryView';
-import { LocalPrivacyView } from './components/LocalPrivacyView';
-import { TrustView } from './components/TrustView';
 import { LocalIntakeModal } from './components/LocalIntakeModal';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
+
+const RolloutGateView = lazy(() =>
+  import('./components/RolloutGateView').then((m) => ({ default: m.RolloutGateView }))
+);
+const SelfAssessmentView = lazy(() =>
+  import('./components/SelfAssessmentView').then((m) => ({ default: m.SelfAssessmentView }))
+);
+const PolicyRulesView = lazy(() =>
+  import('./components/PolicyRulesView').then((m) => ({ default: m.PolicyRulesView }))
+);
+const AuditHistoryView = lazy(() =>
+  import('./components/AuditHistoryView').then((m) => ({ default: m.AuditHistoryView }))
+);
+const LocalPrivacyView = lazy(() =>
+  import('./components/LocalPrivacyView').then((m) => ({ default: m.LocalPrivacyView }))
+);
+const TrustView = lazy(() =>
+  import('./components/TrustView').then((m) => ({ default: m.TrustView }))
+);
 
 type NavSection = 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy' | 'trust';
 
@@ -455,7 +468,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.13.1 · Rulepack {RULE_PACK_VERSION}
+            v1.14.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>
@@ -561,81 +574,89 @@ export default function App() {
         </header>
 
         <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 py-6">
-          {activeNav === 'workspace' && (
-            <AuditWorkspace
-              report={activeReport}
-              policy={policy}
-              skippedInfo={lastSkippedInfo}
-              onDismissSkippedInfo={() => setLastSkippedInfo(null)}
-              onOpenIntake={() => setIntakeOpen(true)}
-              onSuppressFinding={handleSuppressFinding}
-              onRestoreFinding={handleRestoreFinding}
-            />
-          )}
-          {activeNav === 'rollout' && (
-            <RolloutGateView
-              baselineReport={activeReport}
-              policy={policy}
-              suppressions={suppressions}
-              onRecordRollout={handleRecordRollout}
-            />
-          )}
-          {activeNav === 'external' && (
-            <ExternalAuditView
-              activeReport={activeReport}
-              externalState={externalAudit}
-              onChangeExternalState={setExternalAudit}
-              onSyncHeadersToSelfCheck={(headers) => setRawHeaders(headers)}
-              onOpenCodeAudit={() => setActiveNav('workspace')}
-              autoRunUrl={pendingAutoWebUrl}
-              onConsumeAutoRun={() => setPendingAutoWebUrl(null)}
-            />
-          )}
-          {activeNav === 'selfcheck' && (
-            <SelfAssessmentView
-              activeReport={activeReport}
-              charter={charter}
-              rawHeaders={rawHeaders}
-              checklistState={checklistState}
-              onChangeCharter={setCharter}
-              onChangeRawHeaders={setRawHeaders}
-              onChangeChecklistState={setChecklistState}
-              onOpenCodeAudit={() => setActiveNav('workspace')}
-            />
-          )}
-          {activeNav === 'policy' && (
-            <PolicyRulesView
-              policy={policy}
-              suppressions={suppressions}
-              onChangePolicy={handlePolicyChange}
-              onRestoreSuppression={handleRestoreFinding}
-              onUpdateSuppression={handleUpdateSuppression}
-              onClearExpiredSuppressions={handleClearExpiredSuppressions}
-              onImportSuppressions={handleImportSuppressions}
-            />
-          )}
-          {activeNav === 'history' && (
-            <AuditHistoryView
-              history={history}
-              onOpenRecord={handleOpenHistoryRecord}
-              onDeleteRecord={(id) =>
-                setHistory((prev) => prev.filter((item) => item.id !== id))
-              }
-              onClearAll={() => setHistory([])}
-              onStartNewAudit={() => setIntakeOpen(true)}
-            />
-          )}
-          {activeNav === 'privacy' && (
-            <LocalPrivacyView
-              policy={policy}
-              suppressions={suppressions}
-              totalScansThisSession={sessionScanCount}
-              onImportPolicy={handlePolicyChange}
-              onWipeAllData={handleWipeAllData}
-              onRestoreBackup={handleRestoreBackup}
-            />
-          )}
-          {activeNav === 'trust' && <TrustView />}
+          <Suspense
+            fallback={
+              <div className="bg-white border border-slate-200 rounded-xl p-6 text-xs text-slate-500">
+                Loading view...
+              </div>
+            }
+          >
+            {activeNav === 'workspace' && (
+              <AuditWorkspace
+                report={activeReport}
+                policy={policy}
+                skippedInfo={lastSkippedInfo}
+                onDismissSkippedInfo={() => setLastSkippedInfo(null)}
+                onOpenIntake={() => setIntakeOpen(true)}
+                onSuppressFinding={handleSuppressFinding}
+                onRestoreFinding={handleRestoreFinding}
+              />
+            )}
+            {activeNav === 'rollout' && (
+              <RolloutGateView
+                baselineReport={activeReport}
+                policy={policy}
+                suppressions={suppressions}
+                onRecordRollout={handleRecordRollout}
+              />
+            )}
+            {activeNav === 'external' && (
+              <ExternalAuditView
+                activeReport={activeReport}
+                externalState={externalAudit}
+                onChangeExternalState={setExternalAudit}
+                onSyncHeadersToSelfCheck={(headers) => setRawHeaders(headers)}
+                onOpenCodeAudit={() => setActiveNav('workspace')}
+                autoRunUrl={pendingAutoWebUrl}
+                onConsumeAutoRun={() => setPendingAutoWebUrl(null)}
+              />
+            )}
+            {activeNav === 'selfcheck' && (
+              <SelfAssessmentView
+                activeReport={activeReport}
+                charter={charter}
+                rawHeaders={rawHeaders}
+                checklistState={checklistState}
+                onChangeCharter={setCharter}
+                onChangeRawHeaders={setRawHeaders}
+                onChangeChecklistState={setChecklistState}
+                onOpenCodeAudit={() => setActiveNav('workspace')}
+              />
+            )}
+            {activeNav === 'policy' && (
+              <PolicyRulesView
+                policy={policy}
+                suppressions={suppressions}
+                onChangePolicy={handlePolicyChange}
+                onRestoreSuppression={handleRestoreFinding}
+                onUpdateSuppression={handleUpdateSuppression}
+                onClearExpiredSuppressions={handleClearExpiredSuppressions}
+                onImportSuppressions={handleImportSuppressions}
+              />
+            )}
+            {activeNav === 'history' && (
+              <AuditHistoryView
+                history={history}
+                onOpenRecord={handleOpenHistoryRecord}
+                onDeleteRecord={(id) =>
+                  setHistory((prev) => prev.filter((item) => item.id !== id))
+                }
+                onClearAll={() => setHistory([])}
+                onStartNewAudit={() => setIntakeOpen(true)}
+              />
+            )}
+            {activeNav === 'privacy' && (
+              <LocalPrivacyView
+                policy={policy}
+                suppressions={suppressions}
+                totalScansThisSession={sessionScanCount}
+                onImportPolicy={handlePolicyChange}
+                onWipeAllData={handleWipeAllData}
+                onRestoreBackup={handleRestoreBackup}
+              />
+            )}
+            {activeNav === 'trust' && <TrustView />}
+          </Suspense>
         </main>
       </div>
 

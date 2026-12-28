@@ -498,6 +498,40 @@ export function auditSecurityHeaders(rawHeaders: string): HeaderAuditResult {
     } else {
       passedChecks.push(`Cookie "${cookieName}" sets HttpOnly, Secure, and SameSite`);
     }
+
+    // RFC 6265bis cookie prefix invariants (__Host- and __Secure-)
+    const lowerName = cookieName.toLowerCase();
+    if (lowerName.startsWith('__host-')) {
+      const prefixIssues: string[] = [];
+      if (!/\bsecure\b/.test(lower)) prefixIssues.push('must set Secure');
+      if (/\bdomain\s*=/i.test(cookieLine)) prefixIssues.push('must NOT set Domain=');
+      if (!/\bpath\s*=\s*\/(?:\s*;|$)/i.test(cookieLine)) prefixIssues.push('must set Path=/');
+      if (prefixIssues.length > 0) {
+        findings.push({
+          id: `hdr-cookie-prefix-${idx}`,
+          header: `Set-Cookie (${cookieName})`,
+          severity: 'medium',
+          status: 'weak',
+          title: `__Host- cookie violates RFC 6265bis: ${prefixIssues.join(', ')}`,
+          observed: `${cookieName}=<redacted>; ${cookieLine.split(';').slice(1).map((p) => p.trim()).join('; ') || 'no attributes'}`,
+          impact: 'Modern browsers silently reject invalid __Host- cookies, breaking login/session flows or weakening host-only cookie isolation.',
+          remediation: `Update ${cookieName} to include Secure, Path=/, and omit Domain=.`,
+          recommendedHeader: `Set-Cookie: ${cookieName}=<value>; Path=/; HttpOnly; Secure; SameSite=Lax`,
+        });
+      }
+    } else if (lowerName.startsWith('__secure-') && !/\bsecure\b/.test(lower)) {
+      findings.push({
+        id: `hdr-cookie-prefix-${idx}`,
+        header: `Set-Cookie (${cookieName})`,
+        severity: 'medium',
+        status: 'weak',
+        title: `__Secure- cookie missing required Secure attribute`,
+        observed: `${cookieName}=<redacted>`,
+        impact: 'Browsers reject __Secure- cookies without the Secure flag, causing silent session failures.',
+        remediation: `Add the Secure attribute to ${cookieName}.`,
+        recommendedHeader: `Set-Cookie: ${cookieName}=<value>; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      });
+    }
   });
 
   // 10. Cache-Control safety on cookie-bearing responses carrying likely session/auth cookies

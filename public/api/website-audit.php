@@ -310,33 +310,67 @@ function singleHopFetch(array $target, bool $headOnly = true, int $maxBytes = 0)
 
 function inspectTls(string $host, string $ip, int $port): array {
     $endpoint = str_contains($ip, ':') ? "ssl://[{$ip}]:{$port}" : "ssl://{$ip}:{$port}";
-    $ctx = stream_context_create([
+    $verifyCtx = stream_context_create([
         'ssl' => [
             'peer_name' => $host,
             'SNI_enabled' => true,
-            'verify_peer' => false,
-            'verify_peer_name' => false,
+            'verify_peer' => true,
+            'verify_peer_name' => true,
             'capture_peer_cert' => true,
         ],
     ]);
     $errno = 0;
     $errstr = '';
-    $socket = @stream_socket_client($endpoint, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $ctx);
+    $certValid = true;
+    $certError = '';
+    $socket = @stream_socket_client($endpoint, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $verifyCtx);
     if (!$socket) {
-        return ['protocol' => '', 'daysRemaining' => null];
+        $certValid = false;
+        $certError = trim($errstr) !== '' ? trim($errstr) : 'TLS certificate verification failed';
+        $unverifiedCtx = stream_context_create([
+            'ssl' => [
+                'peer_name' => $host,
+                'SNI_enabled' => true,
+                'verify_peer' => false,
+                'verify_peer_name' => false,
+                'capture_peer_cert' => true,
+            ],
+        ]);
+        $socket = @stream_socket_client($endpoint, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $unverifiedCtx);
+        if (!$socket) {
+            return [
+                'protocol' => '',
+                'daysRemaining' => null,
+                'certValid' => false,
+                'certError' => $certError,
+                'issuer' => '',
+            ];
+        }
     }
     $meta = stream_get_meta_data($socket);
     $protocol = is_array($meta['crypto'] ?? null) ? (string) ($meta['crypto']['protocol'] ?? '') : '';
     $opts = stream_context_get_params($socket);
     $daysRemaining = null;
+    $issuer = '';
     if (isset($opts['options']['ssl']['peer_certificate'])) {
         $cert = @openssl_x509_parse($opts['options']['ssl']['peer_certificate']);
-        if (is_array($cert) && isset($cert['validTo_time_t'])) {
-            $daysRemaining = (int) floor(((int) $cert['validTo_time_t'] - time()) / 86400);
+        if (is_array($cert)) {
+            if (isset($cert['validTo_time_t'])) {
+                $daysRemaining = (int) floor(((int) $cert['validTo_time_t'] - time()) / 86400);
+            }
+            if (isset($cert['issuer']) && is_array($cert['issuer'])) {
+                $issuer = (string) ($cert['issuer']['O'] ?? $cert['issuer']['CN'] ?? '');
+            }
         }
     }
     @fclose($socket);
-    return ['protocol' => $protocol, 'daysRemaining' => $daysRemaining];
+    return [
+        'protocol' => $protocol,
+        'daysRemaining' => $daysRemaining,
+        'certValid' => $certValid,
+        'certError' => $certError,
+        'issuer' => $issuer,
+    ];
 }
 
 // Execute passive multi-hop header audit
@@ -381,7 +415,7 @@ if (count($blocks) === 0 || $finalTarget === null) {
 
 $tlsInfo = $finalTarget['scheme'] === 'https'
     ? inspectTls($finalTarget['host'], $finalTarget['ip'], $finalTarget['port'])
-    : ['protocol' => '', 'daysRemaining' => null];
+    : ['protocol' => '', 'daysRemaining' => null, 'certValid' => null, 'certError' => '', 'issuer' => ''];
 
 $finalOrigin = $finalTarget['scheme'] . '://' . $finalTarget['host'];
 $securityTxt = '';
@@ -636,8 +670,29 @@ function inspectExposedPaths(string $origin, float $startTime): array {
     return $found;
 }
 
+/**
+ * When auditing an HTTPS origin, check whether plaintext http:// redirects to https://.
+ * Returns true (redirects to https), false (serves plaintext 200 without redirect), or null (unreachable/other).
+ */
+function inspectHttpToHttpsRedirect(string $host, string $ip, float $startTime): ?bool {
+    if ((microtime(true) - $startTime) > 14.0) return null;
+    $target = ['url' => 'http://' . $host . '/', 'host' => $host, 'port' => 80, 'ip' => $ip];
+    $resp = singleHopFetch($target, true, 0);
+    if (!$resp['ok']) return null;
+    if ($resp['status'] >= 300 && $resp['status'] < 400 && stripos($resp['location'], 'https://') === 0) {
+        return true;
+    }
+    if ($resp['status'] === 200) {
+        return false;
+    }
+    return null;
+}
+
 $dnsInfo = inspectEmailDns($finalTarget['host']);
 $exposedPaths = inspectExposedPaths($finalOrigin, $startTime);
+$httpRedirectsToHttps = $finalTarget['scheme'] === 'https'
+    ? inspectHttpToHttpsRedirect($finalTarget['host'], $finalTarget['ip'], $startTime)
+    : null;
 
 respondJson(200, [
     'tool' => 'Comply OS Website Audit',
@@ -647,6 +702,10 @@ respondJson(200, [
     'rawHeaders' => implode("\n\n", $blocks),
     'tlsProtocol' => $tlsInfo['protocol'],
     'tlsDaysRemaining' => $tlsInfo['daysRemaining'],
+    'tlsCertValid' => $tlsInfo['certValid'],
+    'tlsCertError' => $tlsInfo['certError'],
+    'tlsIssuer' => $tlsInfo['issuer'],
+    'httpRedirectsToHttps' => $httpRedirectsToHttps,
     'securityTxt' => $securityTxt,
     'robotsTxt' => $robotsTxt,
     'dns' => $dnsInfo,

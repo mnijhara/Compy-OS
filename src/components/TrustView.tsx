@@ -39,6 +39,7 @@ export function TrustView() {
       email: contactEmail,
       targetUrl: `https://complyos.online/#trust-inquiry`,
       plan: 'one_time',
+      note: contactNote,
     });
     setSending(false);
     if (res.ok) {
@@ -283,7 +284,7 @@ export function TrustView() {
             On-Premises, Offline Updates &amp; SSO / RBAC
           </div>
           <p className="text-xs text-slate-700 leading-relaxed">
-            Comply OS compiles to static assets (`dist/`) + two standalone PHP scripts, so banks and regulated teams can host it entirely inside their own VPC with zero internet egress. Use <strong>Local CLI &amp; Privacy → Export Rulepack (SHA-256)</strong> for offline rule updates.
+            Comply OS compiles to static assets (<code className="font-mono">dist/</code>) + two standalone PHP scripts, so banks and regulated teams can host it entirely inside their own VPC with zero internet egress. Use <strong>Local CLI &amp; Privacy → Export Rulepack (SHA-256)</strong> for offline rule updates.
           </p>
           <div className="flex items-start gap-2 text-xs text-slate-600 pt-1">
             <KeyRound className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />

@@ -91,6 +91,10 @@ $plan = in_array($planRaw, ['one_time', 'monitoring'], true) ? $planRaw : 'one_t
 
 $grade = substr(preg_replace('/[^A-F+\-]/', '', strtoupper((string) ($input['grade'] ?? ''))) ?? '', 0, 3);
 $score = isset($input['score']) && is_numeric($input['score']) ? max(0, min(100, (int) $input['score'])) : null;
+$note = trim(strip_tags((string) ($input['note'] ?? '')));
+if (strlen($note) > 300) {
+    $note = substr($note, 0, 300);
+}
 
 $record = [
     'id' => 'sub_' . bin2hex(random_bytes(6)),
@@ -100,6 +104,7 @@ $record = [
     'plan' => $plan,
     'freeGrade' => $grade,
     'freeScore' => $score,
+    ...( $note !== '' ? ['note' => $note] : [] ),
 ];
 
 $line = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
