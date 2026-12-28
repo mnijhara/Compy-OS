@@ -6,9 +6,11 @@ import {
   Copy,
   Download,
   FolderOpen,
+  GitBranch,
   GitCompare,
   Globe,
   Lock,
+  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import { runLocalAudit } from '../engine/analyzer';
@@ -234,37 +236,39 @@ export function LandingPage({
 
           <div className="relative max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              {/* Hero Lead: Public Website URL Audit First */}
+              {/* Hero Lead: Full Platform + 'Start Here' Free Website Audit Hook */}
               <div className="lg:col-span-7 flex flex-col justify-center">
                 <div className="inline-flex flex-wrap items-center gap-2 self-start px-3 py-1 rounded-full bg-white border border-[#BFDBFE] shadow-[0_1px_2px_rgba(29,78,216,0.06)] text-xs font-medium">
                   <span className="inline-flex items-center gap-1.5 text-[#1D4ED8] font-semibold">
                     <span className="h-2 w-2 rounded-full bg-[#16A34A]" aria-hidden="true" />
-                    Free Instant Website Audit
+                    Code · Website · GitHub &amp; CI/CD
                   </span>
                   <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="text-slate-600">No signup · Zero installs</span>
+                  <span className="text-[#0F766E] font-medium">Zero-upload architecture</span>
                 </div>
 
-                <h1 className="mt-5 text-[clamp(2.35rem,4.5vw,3.9rem)] font-bold tracking-tight leading-[1.06] text-[#0F172A]">
-                  Audit your website in{' '}
-                  <span className="text-[#1D4ED8]">5 seconds.</span>
-                  <span className="block mt-1 text-[clamp(1.65rem,3vw,2.65rem)] text-slate-700 font-semibold">
-                    Keep your private code on your device.
-                  </span>
+                <h1 className="mt-5 text-[clamp(2.25rem,4.3vw,3.7rem)] font-bold tracking-tight leading-[1.06] text-[#0F172A]">
+                  Prevent breaches and P0 outages{' '}
+                  <span className="text-[#1D4ED8]">across your entire stack.</span>
                 </h1>
 
                 <p className="mt-4 text-base sm:text-[17px] leading-relaxed text-slate-600 max-w-2xl">
-                  Start with your public website — no trust required, no files shared. Paste any URL to get an instant <strong>A+–F security report</strong> covering HTTPS, response headers, TLS cert expiry, redirects, <code className="font-mono text-[14px] text-slate-800">security.txt</code>, and copy-paste server fixes.
+                  One InfoSec &amp; reliability platform for your <strong>source code, release rollout gates, GitHub &amp; CI pipelines, and live websites</strong>. New here? Start with a free 5-second scan of your public site — no signup, and your private code never leaves your device.
                 </p>
 
-                {/* Primary Hero Catching Card: Instant Website Audit Input */}
+                {/* Primary Entry Hook Card: Start Here with Free Website Audit */}
                 <form
                   onSubmit={handleQuickWebsiteAudit}
                   className="mt-7 bg-white border-2 border-[#1D4ED8]/25 hover:border-[#1D4ED8]/45 focus-within:border-[#1D4ED8] rounded-2xl p-3 sm:p-3.5 shadow-[0_12px_36px_-10px_rgba(29,78,216,0.22)] transition-colors space-y-2.5"
                 >
-                  <label htmlFor="hero-website-audit" className="block px-1 text-[11px] font-semibold uppercase tracking-wider text-[#1E40AF]">
-                    Enter any public website URL
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                    <label htmlFor="hero-website-audit" className="text-[11px] font-semibold uppercase tracking-wider text-[#1E40AF]">
+                      Start here · Free Website Audit
+                    </label>
+                    <span className="text-[11px] font-medium text-[#0F766E]">
+                      Zero trust required · Instant A+–F grade
+                    </span>
+                  </div>
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <div className="relative flex-1 min-w-0">
                       <Globe
@@ -288,7 +292,7 @@ export function LandingPage({
                       type="submit"
                       className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm sm:text-base font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Audit Website Free
+                      Start Free Scan
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
@@ -324,14 +328,14 @@ export function LandingPage({
                   </div>
                 </form>
 
-                {/* Secondary Links: Local Code & Console (Earned After Website Trust) */}
+                {/* Direct Paths to the Rest of the Platform */}
                 <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs sm:text-sm text-slate-600">
                   <button
                     type="button"
                     onClick={() => onLaunchConsole('workspace')}
                     className="inline-flex items-center gap-1.5 font-semibold text-slate-800 hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
                   >
-                    Launch Full Console
+                    Open Full Platform
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <span className="text-slate-300" aria-hidden="true">|</span>
@@ -341,19 +345,19 @@ export function LandingPage({
                     className="inline-flex items-center gap-1.5 font-medium text-slate-700 hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
                   >
                     <FolderOpen className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-                    Scan Local Folder (0 bytes uploaded)
+                    Scan Local Repo (0 bytes uploaded)
                   </button>
                 </div>
               </div>
 
-              {/* Hero Right Column: Instant Website Report Preview over Prism Visual */}
+              {/* Hero Right Column: Full 3-Pillar Platform Preview Card */}
               <div className="lg:col-span-5 flex">
                 <div className="relative w-full rounded-2xl overflow-hidden border border-[#BFDBFE]/90 bg-white shadow-[0_16px_40px_-16px_rgba(15,23,42,0.18)] flex flex-col">
                   <div className="relative h-28 overflow-hidden border-b border-slate-200/80">
                     {!heroImgFailed ? (
                       <img
                         src={HERO_IMG}
-                        alt="Architectural glass prism vault representing passive website inspection and on-device code security"
+                        alt="Architectural glass prism vault representing unified website, source code, and GitHub security assurance"
                         referrerPolicy="no-referrer"
                         onError={() => setHeroImgFailed(true)}
                         className="w-full h-full object-cover"
@@ -361,72 +365,103 @@ export function LandingPage({
                     ) : (
                       <div className="w-full h-full bg-gradient-to-br from-[#DBEAFE] via-[#EEF4FF] to-[#CCFBF1]" />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/75 via-[#0F172A]/25 to-transparent flex items-end justify-between px-5 pb-3.5">
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/80 via-[#0F172A]/30 to-transparent flex items-end justify-between px-5 pb-3.5">
                       <div>
                         <p className="text-[10px] font-mono uppercase tracking-wider text-sky-200">
-                          Sample Live Report
+                          One Unified Platform
                         </p>
-                        <p className="text-sm font-semibold font-mono text-white">
-                          portal.example-corp.com
+                        <p className="text-sm font-semibold text-white">
+                          3-Pillar InfoSec &amp; Outage Suite
                         </p>
                       </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] font-mono font-bold text-sm leading-none shadow-xs">
-                        D · 42/100
+                      <span className="px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] font-mono font-semibold text-[11px] leading-none shadow-xs">
+                        All-in-One
                       </span>
                     </div>
                   </div>
 
-                  <div className="p-5 space-y-3 text-xs flex-1 flex flex-col justify-between bg-white">
+                  <div className="p-5 space-y-2.5 text-xs flex-1 flex flex-col justify-between bg-white">
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#FFF5F5] border border-[#FECACA]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#DC2626] bg-white border border-[#FECACA] rounded">
-                            HDR-CSP
-                          </span>
-                          <span className="font-medium text-slate-800 truncate">Missing Content-Security-Policy</span>
+                      <button
+                        type="button"
+                        onClick={() => onLaunchConsole('external')}
+                        className="w-full text-left flex items-center justify-between gap-2.5 p-3 rounded-xl bg-[#EFF6FF]/75 hover:bg-[#EFF6FF] border border-[#BFDBFE] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Globe className="h-4 w-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">01 · Live Website Audit</p>
+                            <p className="text-[11px] text-slate-600 truncate">Headers, TLS expiry, redirects &amp; fixes</p>
+                          </div>
                         </div>
-                        <span className="text-[10px] font-semibold text-[#DC2626] shrink-0">HIGH</span>
-                      </div>
+                        <span className="px-2 py-0.5 text-[10px] font-semibold text-[#1D4ED8] bg-white border border-[#BFDBFE] rounded-md whitespace-nowrap shrink-0">
+                          Start here
+                        </span>
+                      </button>
 
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#B45309] bg-white border border-[#FDE68A] rounded">
-                            WEB-TLS-003
-                          </span>
-                          <span className="font-medium text-slate-800 truncate">TLS cert expires in 12 days</span>
+                      <button
+                        type="button"
+                        onClick={() => onLaunchConsole('workspace')}
+                        className="w-full text-left flex items-center justify-between gap-2.5 p-3 rounded-xl bg-[#ECFDF5]/70 hover:bg-[#ECFDF5] border border-[#A7F3D0] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ShieldCheck className="h-4 w-4 text-[#047857] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">02 · Source Code &amp; Rollout Gate</p>
+                            <p className="text-[11px] text-slate-600 truncate">{BUILTIN_RULES.length} rules · release diffs · 0 bytes sent</p>
+                          </div>
                         </div>
-                        <span className="text-[10px] font-semibold text-[#B45309] shrink-0">EXPIRING</span>
-                      </div>
+                        <span className="px-2 py-0.5 text-[10px] font-semibold text-[#047857] bg-white border border-[#A7F3D0] rounded-md whitespace-nowrap shrink-0">
+                          On-Device
+                        </span>
+                      </button>
 
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1D4ED8] bg-white border border-[#BFDBFE] rounded">
-                            WEB-SECTXT
-                          </span>
-                          <span className="font-medium text-slate-800 truncate">security.txt missing Contact:</span>
+                      <button
+                        type="button"
+                        onClick={() => onLaunchConsole('external')}
+                        className="w-full text-left flex items-center justify-between gap-2.5 p-3 rounded-xl bg-[#F8FAFC] hover:bg-slate-100/80 border border-slate-200 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <GitBranch className="h-4 w-4 text-[#4338CA] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">03 · GitHub &amp; CI/CD Supply Chain</p>
+                            <p className="text-[11px] text-slate-600 truncate">Branch protection, secrets &amp; Actions YAML</p>
+                          </div>
                         </div>
-                        <span className="text-[10px] font-semibold text-[#1D4ED8] shrink-0">LOW</span>
-                      </div>
+                        <span className="px-2 py-0.5 text-[10px] font-semibold text-[#4338CA] bg-white border border-slate-200 rounded-md whitespace-nowrap shrink-0">
+                          GHA 1–7
+                        </span>
+                      </button>
 
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0" aria-hidden="true" />
-                          <span className="font-medium text-[#065F46] truncate">HTTPS + HSTS &amp; TLS 1.3 active</span>
-                        </div>
-                        <span className="text-[10px] font-semibold text-[#047857] shrink-0">PASS</span>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="px-1.5 py-0.5 font-mono text-[10px] text-[#DC2626] bg-[#FFF5F5] border border-[#FECACA] rounded">
+                          HDR-CSP
+                        </span>
+                        <span className="px-1.5 py-0.5 font-mono text-[10px] text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded">
+                          SEC-001
+                        </span>
+                        <span className="px-1.5 py-0.5 font-mono text-[10px] text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded">
+                          REL-012
+                        </span>
+                        <span className="px-1.5 py-0.5 font-mono text-[10px] text-[#4338CA] bg-[#EEF2FF] border border-[#C7D2FE] rounded">
+                          GHA-001
+                        </span>
+                        <span className="text-[10px] text-slate-500 ml-auto">
+                          + OWASP / SOC 2
+                        </span>
                       </div>
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-500">
-                        Includes Nginx · Express · Vercel · <code className="font-mono">.htaccess</code> fixes
+                        InfoSec Dossier · PDF · CSV · Pre-push &amp; CI
                       </span>
                       <button
                         type="button"
-                        onClick={() => onLaunchConsole('external')}
+                        onClick={() => onLaunchConsole('workspace')}
                         className="text-[11px] font-semibold text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        See Studio →
+                        Explore →
                       </button>
                     </div>
                   </div>
