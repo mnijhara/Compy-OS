@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -19,6 +20,11 @@ import {
 } from 'lucide-react';
 import { redactSecrets } from '../engine/export';
 import {
+  FREE_WEBSITE_SCAN_LIMITATIONS,
+  FREE_WEBSITE_SCAN_SCOPE,
+  mapRuleCodeToFrameworks,
+} from '../engine/frameworks';
+import {
   SAMPLE_GITHUB_AUDIT_JSON,
   SAMPLE_WEBSITE_SNAPSHOT,
   SAMPLE_WORKFLOW_YAML,
@@ -29,6 +35,8 @@ import {
   buildExecutiveAuditSummary,
   exportGitHubAuditJson,
   exportGitHubAuditMarkdown,
+  exportPortfolioCsv,
+  exportPortfolioMarkdown,
   exportUnifiedInfoSecDossierMarkdown,
   exportWebsiteAuditJson,
   exportWebsiteAuditMarkdown,
@@ -40,9 +48,11 @@ import {
   runLiveWebsiteAudit,
   scoreToGrade,
   validateAuditUrl,
+  type EmailDnsInfo,
   type ExecutiveAuditSummary,
   type ExternalFinding,
   type GitHubAuditResult,
+  type PortfolioSiteEntry,
   type SecurityGrade,
 } from '../engine/liveAudit';
 import type { AuditReport, FindingSeverity } from '../engine/types';
@@ -61,8 +71,24 @@ interface ExternalAuditViewProps {
   onConsumeAutoRun?: () => void;
 }
 
-type AuditMode = 'website' | 'github';
+type AuditMode = 'website' | 'org' | 'github';
 type SnippetPlatform = 'nginx' | 'express' | 'vercel' | 'htaccess';
+
+const PORTFOLIO_STORAGE_KEY = 'comply_os_portfolio_audit_v1';
+
+function loadPortfolioState(): { urlsText: string; entries: PortfolioSiteEntry[] } {
+  try {
+    const raw = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+    if (!raw) return { urlsText: '', entries: [] };
+    const parsed = JSON.parse(raw) as { urlsText?: string; entries?: PortfolioSiteEntry[] };
+    return {
+      urlsText: typeof parsed.urlsText === 'string' ? parsed.urlsText : '',
+      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+    };
+  } catch {
+    return { urlsText: '', entries: [] };
+  }
+}
 
 function gradeBadgeClasses(grade: SecurityGrade): string {
   if (grade === 'A+' || grade === 'A') return 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]';
@@ -88,12 +114,21 @@ export function ExternalAuditView({
 
   // Persisted Website & GitHub Audit state
   const { targetUrl, webSnapshot, repoInput, ghJsonInput, workflowInput } = externalState;
-  const [webAuthorized, setWebAuthorized] = useState(true);
+  const [webAuthorized, setWebAuthorized] = useState(false);
   const [webScanning, setWebScanning] = useState(false);
   const [webScanError, setWebScanError] = useState<string | null>(null);
   const [webScanSuccess, setWebScanSuccess] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetPlatform>('nginx');
   const webFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Multi-site Org Portfolio Scan state
+  const initialPortfolio = useMemo(() => loadPortfolioState(), []);
+  const [orgUrlsText, setOrgUrlsText] = useState(initialPortfolio.urlsText);
+  const [orgAuthorized, setOrgAuthorized] = useState(false);
+  const [orgScanning, setOrgScanning] = useState(false);
+  const [orgProgress, setOrgProgress] = useState<{ current: number; total: number; label: string } | null>(null);
+  const [orgError, setOrgError] = useState<string | null>(null);
+  const [orgEntries, setOrgEntries] = useState<PortfolioSiteEntry[]>(initialPortfolio.entries);
 
   const [ghParseError, setGhParseError] = useState<string | null>(null);
   const ghFileInputRef = useRef<HTMLInputElement>(null);
@@ -150,9 +185,93 @@ export function ExternalAuditView({
     [patchState]
   );
 
+  const handleRunOrgScan = useCallback(async () => {
+    if (!orgAuthorized) {
+      setOrgError('Tick the authorization box to confirm you own or are permitted to inspect these websites.');
+      return;
+    }
+    const rawLines = orgUrlsText
+      .split(/\r?\n|,/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const uniqueUrls: Array<{ url: string; hostname: string }> = [];
+    const seen = new Set<string>();
+    const invalid: string[] = [];
+
+    for (const line of rawLines) {
+      const check = validateAuditUrl(line);
+      if (!check.valid) {
+        invalid.push(line);
+        continue;
+      }
+      if (!seen.has(check.url)) {
+        seen.add(check.url);
+        uniqueUrls.push({ url: check.url, hostname: check.hostname });
+      }
+    }
+
+    if (uniqueUrls.length === 0) {
+      setOrgError(invalid.length > 0 ? `No valid URLs found (invalid: ${invalid.slice(0, 3).join(', ')}).` : 'Enter at least one public website URL (one per line).');
+      return;
+    }
+
+    const batch = uniqueUrls.slice(0, 10);
+    setOrgError(
+      uniqueUrls.length > 10
+        ? `Scanning the first 10 sites (${uniqueUrls.length} entered — rate limit is 20 audits / 5 min).`
+        : invalid.length > 0
+          ? `Skipped invalid entry: ${invalid.slice(0, 3).join(', ')}`
+          : null
+    );
+    setOrgScanning(true);
+
+    const results: PortfolioSiteEntry[] = [];
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i];
+      setOrgProgress({ current: i + 1, total: batch.length, label: item.hostname });
+      const res = await runLiveWebsiteAudit(item.url);
+      if (res.ok) {
+        const graded = auditWebsiteSnapshot({
+          targetUrl: res.snapshot.targetUrl,
+          rawHeaders: res.rawJson,
+        });
+        results.push({
+          url: res.snapshot.targetUrl,
+          hostname: graded.hostname,
+          status: 'ok',
+          checkedAt: res.snapshot.checkedAt,
+          result: graded,
+          rawJson: res.rawJson,
+        });
+      } else {
+        results.push({
+          url: item.url,
+          hostname: item.hostname,
+          status: 'error',
+          error: res.error,
+          checkedAt: new Date().toISOString(),
+        });
+      }
+      setOrgEntries([...results]);
+    }
+
+    setOrgScanning(false);
+    setOrgProgress(null);
+    try {
+      localStorage.setItem(
+        PORTFOLIO_STORAGE_KEY,
+        JSON.stringify({ urlsText: orgUrlsText, entries: results })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [orgAuthorized, orgUrlsText]);
+
   useEffect(() => {
     if (!autoRunUrl) return;
     onConsumeAutoRun?.();
+    // User already ticked explicit authorization on LandingPage hero form before arriving here
+    setWebAuthorized(true);
     void handleRunLiveWebAudit(autoRunUrl);
   }, [autoRunUrl, onConsumeAutoRun, handleRunLiveWebAudit]);
 
@@ -229,6 +348,11 @@ export function ExternalAuditView({
     return Math.max(0, 100 - deduction);
   }, [activeReport.summary.bySeverity]);
   const codeGrade = scoreToGrade(codeScore);
+  const isCodeSample = activeReport.sourceType === 'sample';
+  const isWebSample = !webSnapshot.trim() || webSnapshot.trim() === SAMPLE_WEBSITE_SNAPSHOT.trim();
+  const isGhSample = !ghJsonInput.trim() && !workflowInput.trim()
+    ? true
+    : ghJsonInput.trim() === SAMPLE_GITHUB_AUDIT_JSON.trim();
 
   const ghResult = useMemo<GitHubAuditResult | null>(() => {
     const trimmed = ghJsonInput.trim();
@@ -289,10 +413,12 @@ export function ExternalAuditView({
 
   function buildExternalTicket(f: ExternalFinding, targetLabel: string): string {
     const codeTag = f.code ? `[${f.code}] ` : '';
+    const fw = mapRuleCodeToFrameworks(f.code);
     return [
       `### ${f.severity.toUpperCase()} — ${codeTag}${f.title}`,
       `- **Target:** ${targetLabel}`,
       `- **Source:** ${f.source}`,
+      `- **DPDP Rules:** ${fw.dpdpRule6}`,
       `- **Observed:** \`${redactSecrets(f.observed)}\``,
       `- **Impact:** ${f.impact}`,
       `- **Remediation:** ${f.remediation}`,
@@ -307,6 +433,33 @@ export function ExternalAuditView({
     return 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]';
   }
 
+  function renderDnsChips(dns?: EmailDnsInfo | null) {
+    if (!dns) return null;
+    const spfOk = dns.spf.length === 1 && !/\+all\b|\?all\b/i.test(dns.spf[0]);
+    const dmarcVal = dns.dmarc[0] ?? '';
+    const dmarcOk = dns.dmarc.length > 0 && !/\bp\s*=\s*none\b/i.test(dmarcVal);
+    const dmarcMonitor = dns.dmarc.length > 0 && /\bp\s*=\s*none\b/i.test(dmarcVal);
+    const dkimOk = dns.dkimSelectorsFound.length > 0;
+    const caaOk = dns.caa.length > 0;
+    return (
+      <div className="px-4 sm:px-5 pb-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="font-semibold text-slate-500 mr-0.5">Email DNS ({dns.domain}):</span>
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${spfOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]'}`}>
+          SPF: {dns.spf.length === 0 ? 'Missing' : spfOk ? 'OK' : 'Weak'}
+        </span>
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${dmarcOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : dmarcMonitor ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]' : 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]'}`}>
+          DMARC: {dns.dmarc.length === 0 ? 'Missing' : dmarcMonitor ? 'p=none' : 'Enforced'}
+        </span>
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${dkimOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
+          DKIM: {dkimOk ? dns.dkimSelectorsFound[0] : 'Not detected'}
+        </span>
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${caaOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
+          CAA: {caaOk ? 'Present' : 'Missing'}
+        </span>
+      </div>
+    );
+  }
+
   function renderSummaryCard(params: {
     id?: string;
     subject: 'website' | 'repository';
@@ -317,6 +470,8 @@ export function ExternalAuditView({
     bySeverity: Record<FindingSeverity, number>;
     findings: ExternalFinding[];
     passedChecks: string[];
+    dns?: EmailDnsInfo | null;
+    isSample?: boolean;
   }) {
     const summary = buildExecutiveAuditSummary({
       subject: params.subject,
@@ -330,6 +485,11 @@ export function ExternalAuditView({
         id={params.id}
         className="print-card scroll-mt-20 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
+        {params.isSample && (
+          <div className="px-4 sm:px-5 py-1.5 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] font-medium text-[#92400E]">
+            Showing sample demo data — enter your own URL and tick authorization above to run a real scan.
+          </div>
+        )}
         {/* Result Header */}
         <div className="p-4 sm:p-5 flex items-start gap-3.5 sm:gap-4">
           <div
@@ -346,14 +506,25 @@ export function ExternalAuditView({
               <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border whitespace-nowrap ${verdictBadgeClasses(summary.verdictLabel)}`}>
                 {summary.verdictLabel}
               </span>
+              {params.subject === 'website' && (
+                <span className="px-2 py-0.5 text-[10px] font-medium rounded-full border border-slate-200 bg-slate-50 text-slate-600 whitespace-nowrap">
+                  Headers · TLS · DNS only
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-700 leading-relaxed">{summary.headline}</p>
             <p className="text-[11px] font-mono text-slate-500 truncate">{params.subtitle}</p>
+            {params.subject === 'website' && (
+              <p className="text-[11px] text-slate-500 leading-snug pt-0.5">
+                <strong className="font-medium text-slate-700">Scope:</strong> {FREE_WEBSITE_SCAN_SCOPE}{' '}
+                {FREE_WEBSITE_SCAN_LIMITATIONS}
+              </p>
+            )}
           </div>
         </div>
 
         {/* Clean Severity Chips */}
-        <div className="px-4 sm:px-5 pb-3.5 flex flex-wrap gap-1.5 text-[11px] font-medium tabular-nums">
+        <div className="px-4 sm:px-5 pb-3 flex flex-wrap gap-1.5 text-[11px] font-medium tabular-nums">
           <span className={`px-2 py-0.5 rounded-md border ${params.bySeverity.critical > 0 ? 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]' : 'text-slate-500 bg-slate-50 border-slate-200'}`}>
             Critical: {params.bySeverity.critical}
           </span>
@@ -370,6 +541,8 @@ export function ExternalAuditView({
             Passed: {params.passedChecks.length}
           </span>
         </div>
+
+        {params.subject === 'website' && renderDnsChips(params.dns)}
 
         {/* Top 3 Priority Fixes */}
         {summary.topPriorities.length > 0 && (
@@ -395,7 +568,7 @@ export function ExternalAuditView({
 
         <div className="no-print px-4 sm:px-5 py-2.5 bg-[#F5F9FF] border-t border-[#DBEAFE] flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-slate-600">
-            Want DNS, deep CSP, subdomains &amp; ongoing alerts?
+            Want deep CSP, subdomains, full code &amp; ongoing alerts?
           </span>
           <a
             href="#detailed-audit-card"
@@ -414,7 +587,7 @@ export function ExternalAuditView({
       return (
         <div className="print-card p-5 bg-[#ECFDF5]/70 border border-[#A7F3D0] rounded-xl flex items-center gap-2.5 text-xs text-[#047857]">
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>No security or hardening issues detected in this audit.</span>
+          <span>No passive header, TLS, or email DNS issues detected in this audit.</span>
         </div>
       );
     }
@@ -483,86 +656,93 @@ export function ExternalAuditView({
           </div>
         ) : (
           <div className="print-flow border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
-            {filtered.map((f) => (
-              <details key={f.id} className="print-expand group text-xs">
-                <summary className="px-3.5 py-3 flex items-center justify-between gap-2.5 cursor-pointer list-none hover:bg-slate-50/70 transition-colors">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <SeverityText severity={f.severity} />
-                      {f.code && (
-                        <span className="px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] rounded">
-                          {f.code}
-                        </span>
-                      )}
+            {filtered.map((f) => {
+              const fw = mapRuleCodeToFrameworks(f.code);
+              return (
+                <details key={f.id} className="print-expand group text-xs">
+                  <summary className="px-3.5 py-3 flex items-center justify-between gap-2.5 cursor-pointer list-none hover:bg-slate-50/70 transition-colors">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SeverityText severity={f.severity} />
+                        {f.code && (
+                          <span className="px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] rounded">
+                            {f.code}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-medium text-slate-900 leading-snug">{f.title}</p>
                     </div>
-                    <p className="font-medium text-slate-900 leading-snug">{f.title}</p>
-                  </div>
-                  <ChevronDown
-                    className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180"
-                    aria-hidden="true"
-                  />
-                </summary>
+                    <ChevronDown
+                      className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </summary>
 
-                <div className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-slate-100 bg-slate-50/40">
-                  <p className="text-slate-700 leading-relaxed">
-                    <strong className="font-semibold text-slate-900">Fix:</strong> {f.remediation}
-                  </p>
-                  <p className="text-slate-600 leading-relaxed">
-                    <strong className="font-medium text-slate-800">Why it matters:</strong> {f.impact}
-                  </p>
-                  <p className="text-slate-600 leading-relaxed">
-                    <strong className="font-medium text-slate-800">Observed:</strong>{' '}
-                    <code className="font-mono text-[11px] break-all">{redactSecrets(f.observed)}</code>
-                  </p>
-                  {f.fixCommand && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-white border border-slate-200 rounded-md">
-                      <code className="font-mono text-[11px] text-slate-800 whitespace-pre-wrap break-all">
-                        {f.fixCommand}
-                      </code>
+                  <div className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-slate-100 bg-slate-50/40">
+                    <p className="text-slate-700 leading-relaxed">
+                      <strong className="font-semibold text-slate-900">Fix:</strong> {f.remediation}
+                    </p>
+                    <p className="text-slate-600 leading-relaxed">
+                      <strong className="font-medium text-slate-800">Why it matters:</strong> {f.impact}
+                    </p>
+                    <p className="text-slate-600 leading-relaxed">
+                      <strong className="font-medium text-slate-800">Observed:</strong>{' '}
+                      <code className="font-mono text-[11px] break-all">{redactSecrets(f.observed)}</code>
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      <strong className="font-medium text-slate-700">DPDP Rules:</strong> {fw.dpdpRule6}{' '}
+                      <span className="text-slate-300">|</span> {fw.certIn}
+                    </p>
+                    {f.fixCommand && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-white border border-slate-200 rounded-md">
+                        <code className="font-mono text-[11px] text-slate-800 whitespace-pre-wrap break-all">
+                          {f.fixCommand}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => copyWithFeedback(`fix-${f.id}`, f.fixCommand!)}
+                          className="no-print inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start sm:self-center"
+                        >
+                          {copiedKey === `fix-${f.id}` ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    <div className="no-print pt-1 flex items-center justify-between gap-2">
+                      <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 rounded">
+                        {f.source}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => copyWithFeedback(`fix-${f.id}`, f.fixCommand!)}
-                        className="no-print inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start sm:self-center"
+                        onClick={() => copyWithFeedback(`ticket-${f.id}`, buildExternalTicket(f, targetLabel))}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
                       >
-                        {copiedKey === `fix-${f.id}` ? (
+                        {copiedKey === `ticket-${f.id}` ? (
                           <>
-                            <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                            <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
                             Copied
                           </>
                         ) : (
                           <>
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            Copy
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                            Copy Ticket
                           </>
                         )}
                       </button>
                     </div>
-                  )}
-                  <div className="no-print pt-1 flex items-center justify-between gap-2">
-                    <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 rounded">
-                      {f.source}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => copyWithFeedback(`ticket-${f.id}`, buildExternalTicket(f, targetLabel))}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
-                    >
-                      {copiedKey === `ticket-${f.id}` ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
-                          Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" aria-hidden="true" />
-                          Copy Ticket
-                        </>
-                      )}
-                    </button>
                   </div>
-                </div>
-              </details>
-            ))}
+                </details>
+              );
+            })}
           </div>
         )}
       </div>
@@ -581,11 +761,22 @@ export function ExternalAuditView({
             <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">
               {mode === 'website'
                 ? `Live Website Audit — ${webResult.hostname}`
-                : `GitHub & CI Audit — ${ghResult?.repo ?? effectiveRepo}`}
+                : mode === 'org'
+                  ? `Organisation Multi-Site Audit (${orgEntries.length} sites)`
+                  : `GitHub & CI Audit — ${ghResult?.repo ?? effectiveRepo}`}
             </h1>
             <p className="text-[11px] font-mono text-slate-600 mt-0.5 break-all">
-              {mode === 'website' ? webResult.targetUrl : `https://github.com/${ghResult?.repo ?? effectiveRepo}`}
+              {mode === 'website'
+                ? webResult.targetUrl
+                : mode === 'org'
+                  ? FREE_WEBSITE_SCAN_SCOPE
+                  : `https://github.com/${ghResult?.repo ?? effectiveRepo}`}
             </p>
+            {mode !== 'github' && (
+              <p className="text-[10px] text-slate-500 mt-0.5">
+                {FREE_WEBSITE_SCAN_LIMITATIONS}
+              </p>
+            )}
           </div>
           <div className="text-right text-[10px] font-mono text-slate-500 shrink-0">
             <div>complyos.online</div>
@@ -598,12 +789,18 @@ export function ExternalAuditView({
       <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold text-slate-900">
-            {mode === 'website' ? 'Live Website Audit' : 'GitHub & CI Audit'}
+            {mode === 'website'
+              ? 'Live Website Audit'
+              : mode === 'org'
+                ? 'Org Multi-Site Scan'
+                : 'GitHub & CI Audit'}
           </h1>
           <p className="text-xs text-slate-500">
             {mode === 'website'
-              ? 'Paste any public URL for an instant passive security grade.'
-              : 'Check branch protection, secrets, Dependabot, and Actions YAML.'}
+              ? 'Checks public headers, TLS & email DNS (SPF/DMARC/CAA) — read-only.'
+              : mode === 'org'
+                ? 'Scan up to 10 sites of one organisation together in one view.'
+                : 'Check branch protection, secrets, Dependabot, and Actions YAML.'}
           </p>
         </div>
 
@@ -625,6 +822,20 @@ export function ExternalAuditView({
           >
             <Globe className="h-3.5 w-3.5" aria-hidden="true" />
             Live Website
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'org'}
+            onClick={() => setMode('org')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              mode === 'org'
+                ? 'bg-white text-[#1D4ED8] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Org Scan
           </button>
           <button
             type="button"
@@ -851,6 +1062,8 @@ export function ExternalAuditView({
               bySeverity: webResult.bySeverity,
               findings: webResult.findings,
               passedChecks: webResult.passedChecks,
+              dns: webResult.dns,
+              isSample: isWebSample,
             })}
 
             {renderFindingsList(webResult.findings, webResult.hostname)}
@@ -968,6 +1181,206 @@ export function ExternalAuditView({
               </div>
             </details>
           </section>
+        </div>
+      ) : mode === 'org' ? (
+        <div className="space-y-4">
+          <section className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="space-y-1">
+              <label htmlFor="org-urls-input" className="block text-xs font-semibold text-slate-800">
+                Organisation Websites (one URL per line, up to 10 sites)
+              </label>
+              <p className="text-[11px] text-slate-500">
+                Great for education groups, subsidiaries, or multi-brand teams. Each site gets headers, TLS expiry &amp; email DNS (SPF, DMARC, CAA) in one combined view.
+              </p>
+            </div>
+            <textarea
+              id="org-urls-input"
+              rows={5}
+              value={orgUrlsText}
+              onChange={(e) => setOrgUrlsText(e.target.value)}
+              placeholder={'https://example.com\nhttps://admissions.example.edu.in\nhttps://portal.example.edu.in'}
+              className="w-full p-3 text-xs sm:text-sm font-mono leading-relaxed text-slate-900 bg-slate-50/70 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+            />
+
+            {orgError && (
+              <div role="alert" className="p-2.5 bg-[#FFF5F5] border border-[#FECACA] rounded-lg flex items-start gap-2 text-xs text-[#B91C1C]">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{orgError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 select-none">
+                <input
+                  type="checkbox"
+                  checked={orgAuthorized}
+                  onChange={(e) => setOrgAuthorized(e.target.checked)}
+                  className="rounded border-slate-300 text-[#1D4ED8]"
+                />
+                <span className="text-[11px]">I own or am authorized to passively inspect all listed websites</span>
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {orgEntries.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePrintReport}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                    >
+                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                      PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerLocalDownload(
+                          'comply-os-org-scan.csv',
+                          exportPortfolioCsv(orgEntries),
+                          'text/csv'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerLocalDownload(
+                          'comply-os-org-scan.md',
+                          exportPortfolioMarkdown(orgEntries),
+                          'text/markdown'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-md whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      .md
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  disabled={!orgAuthorized || orgScanning}
+                  onClick={() => void handleRunOrgScan()}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                >
+                  {orgScanning ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      {orgProgress ? `Scanning ${orgProgress.current}/${orgProgress.total}...` : 'Scanning...'}
+                    </>
+                  ) : (
+                    'Scan All Sites'
+                  )}
+                </button>
+              </div>
+            </div>
+            {orgProgress && (
+              <p className="text-[11px] font-mono text-[#1D4ED8]">
+                Currently checking {orgProgress.label} ({orgProgress.current} of {orgProgress.total})…
+              </p>
+            )}
+          </section>
+
+          {orgEntries.length > 0 ? (
+            <section className="space-y-3">
+              {(() => {
+                const ok = orgEntries.filter((e) => e.status === 'ok' && e.result);
+                const avg = ok.length > 0 ? Math.round(ok.reduce((s, e) => s + (e.result?.score ?? 0), 0) / ok.length) : 0;
+                const highCrit = ok.reduce((s, e) => s + (e.result?.bySeverity.critical ?? 0) + (e.result?.bySeverity.high ?? 0), 0);
+                const missingEmailAuth = ok.filter(
+                  (e) => e.result?.dns && (e.result.dns.spf.length === 0 || e.result.dns.dmarc.length === 0)
+                ).length;
+                return (
+                  <div className="print-card grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="bg-white border border-slate-200 rounded-xl p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Sites Scanned</div>
+                      <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{ok.length}/{orgEntries.length}</div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Average Score</div>
+                      <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{ok.length > 0 ? `${scoreToGrade(avg)} (${avg})` : '—'}</div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Crit / High Issues</div>
+                      <div className={`text-lg font-bold tabular-nums mt-0.5 ${highCrit > 0 ? 'text-[#DC2626]' : 'text-[#047857]'}`}>{highCrit}</div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Missing SPF/DMARC</div>
+                      <div className={`text-lg font-bold tabular-nums mt-0.5 ${missingEmailAuth > 0 ? 'text-[#B45309]' : 'text-[#047857]'}`}>{missingEmailAuth}</div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="print-flow bg-white border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
+                    <tr>
+                      <th className="py-2.5 px-3 font-semibold">Website</th>
+                      <th className="py-2.5 px-3 font-semibold">Grade</th>
+                      <th className="py-2.5 px-3 font-semibold">Issues</th>
+                      <th className="py-2.5 px-3 font-semibold">SPF</th>
+                      <th className="py-2.5 px-3 font-semibold">DMARC</th>
+                      <th className="py-2.5 px-3 font-semibold">TLS Days</th>
+                      <th className="no-print py-2.5 px-3 font-semibold text-right">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {orgEntries.map((entry) => {
+                      const r = entry.result;
+                      const spfLabel = !r?.dns ? '—' : r.dns.spf.length === 0 ? 'Missing' : /\+all\b|\?all\b/i.test(r.dns.spf[0]) ? 'Weak' : 'OK';
+                      const dmarcLabel = !r?.dns ? '—' : r.dns.dmarc.length === 0 ? 'Missing' : /\bp\s*=\s*none\b/i.test(r.dns.dmarc[0]) ? 'p=none' : 'Enforced';
+                      return (
+                        <tr key={entry.url} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-900 whitespace-nowrap">{entry.hostname}</td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {r ? (
+                              <span className={`px-2 py-0.5 rounded-md border font-semibold text-[11px] ${gradeBadgeClasses(r.grade)}`}>
+                                {r.grade} · {r.score}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-[#DC2626]">Error</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-700">
+                            {r ? `${r.findings.length} (${r.bySeverity.critical + r.bySeverity.high} C/H)` : entry.error?.slice(0, 40) ?? 'Failed'}
+                          </td>
+                          <td className={`py-2.5 px-3 whitespace-nowrap font-medium ${spfLabel === 'OK' ? 'text-[#047857]' : spfLabel === '—' ? 'text-slate-400' : 'text-[#DC2626]'}`}>{spfLabel}</td>
+                          <td className={`py-2.5 px-3 whitespace-nowrap font-medium ${dmarcLabel === 'Enforced' ? 'text-[#047857]' : dmarcLabel === 'p=none' ? 'text-[#B45309]' : dmarcLabel === '—' ? 'text-slate-400' : 'text-[#DC2626]'}`}>{dmarcLabel}</td>
+                          <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-700">{r?.tlsDaysRemaining ?? '—'}</td>
+                          <td className="no-print py-2.5 px-3 text-right whitespace-nowrap">
+                            {r && entry.rawJson && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  patchState({ targetUrl: entry.url, webSnapshot: entry.rawJson! });
+                                  setWebAuthorized(true);
+                                  setMode('website');
+                                }}
+                                className="text-[11px] font-semibold text-[#1D4ED8] hover:text-[#1E40AF]"
+                              >
+                                Open Report →
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                <strong className="font-medium text-slate-700">Scope:</strong> {FREE_WEBSITE_SCAN_SCOPE} {FREE_WEBSITE_SCAN_LIMITATIONS}
+              </p>
+            </section>
+          ) : (
+            <div className="p-6 bg-white border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-600">
+              Paste your organisation&apos;s websites above, tick authorization, and click <strong>Scan All Sites</strong> to compare grades, TLS expiry, and SPF/DMARC side by side.
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
@@ -1257,7 +1670,10 @@ export function ExternalAuditView({
       {/* Compact 3-Pillar Scorecard & Dossier — Moved BELOW the tool so the scanner sits above the fold */}
       <section className="no-print bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-800">3-Pillar InfoSec Scorecard</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-800">3-Pillar InfoSec Scorecard</span>
+            <span className="text-[10px] font-medium text-slate-500">· real scans only (samples hidden)</span>
+          </div>
           <div className="no-print flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -1268,6 +1684,8 @@ export function ExternalAuditView({
                     codeReport: activeReport,
                     websiteResult: webResult,
                     githubResult: ghResult,
+                    isWebSample,
+                    isGhSample,
                   })
                 )
               }
@@ -1294,6 +1712,8 @@ export function ExternalAuditView({
                     codeReport: activeReport,
                     websiteResult: webResult,
                     githubResult: ghResult,
+                    isWebSample,
+                    isGhSample,
                   }),
                   'text/markdown'
                 )
@@ -1312,16 +1732,16 @@ export function ExternalAuditView({
             onClick={onOpenCodeAudit}
             className="text-left p-2.5 rounded-lg border border-slate-200 hover:border-[#93C5FD] bg-slate-50/60 hover:bg-[#EFF6FF]/40 transition-colors flex items-center gap-2.5 min-w-0"
           >
-            <div className={`w-10 h-10 rounded-lg border shrink-0 flex flex-col items-center justify-center font-display ${gradeBadgeClasses(codeGrade)}`}>
-              <span className="text-xs font-bold leading-none">{codeGrade}</span>
-              <span className="text-[9px] font-mono tabular-nums">{codeScore}</span>
+            <div className={`w-10 h-10 rounded-lg border shrink-0 flex flex-col items-center justify-center font-display ${isCodeSample ? 'text-slate-500 bg-slate-100 border-slate-200' : gradeBadgeClasses(codeGrade)}`}>
+              <span className="text-xs font-bold leading-none">{isCodeSample ? '—' : codeGrade}</span>
+              <span className="text-[9px] font-mono tabular-nums">{isCodeSample ? 'demo' : codeScore}</span>
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-slate-900 flex items-center gap-1">
                 Source Code <ArrowRight className="h-3 w-3 text-[#1D4ED8]" aria-hidden="true" />
               </div>
               <div className="text-[11px] text-slate-600 truncate tabular-nums">
-                {activeReport.summary.activeFindings} open · {activeReport.projectName}
+                {isCodeSample ? 'Not scanned yet · open to scan folder' : `${activeReport.summary.activeFindings} open · ${activeReport.projectName}`}
               </div>
             </div>
           </button>
@@ -1335,14 +1755,14 @@ export function ExternalAuditView({
                 : 'border-slate-200 hover:border-[#93C5FD] bg-slate-50/60'
             }`}
           >
-            <div className={`w-10 h-10 rounded-lg border shrink-0 flex flex-col items-center justify-center font-display ${gradeBadgeClasses(webResult.grade)}`}>
-              <span className="text-xs font-bold leading-none">{webResult.grade}</span>
-              <span className="text-[9px] font-mono tabular-nums">{webResult.score}</span>
+            <div className={`w-10 h-10 rounded-lg border shrink-0 flex flex-col items-center justify-center font-display ${isWebSample ? 'text-slate-500 bg-slate-100 border-slate-200' : gradeBadgeClasses(webResult.grade)}`}>
+              <span className="text-xs font-bold leading-none">{isWebSample ? '—' : webResult.grade}</span>
+              <span className="text-[9px] font-mono tabular-nums">{isWebSample ? 'demo' : webResult.score}</span>
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-slate-900">Live Website</div>
               <div className="text-[11px] text-slate-600 truncate tabular-nums">
-                {webResult.findings.length} finding(s) · {webResult.hostname}
+                {isWebSample ? 'Not scanned yet · enter URL above' : `${webResult.findings.length} finding(s) · ${webResult.hostname}`}
               </div>
             </div>
           </button>
@@ -1356,24 +1776,34 @@ export function ExternalAuditView({
                 : 'border-slate-200 hover:border-[#93C5FD] bg-slate-50/60'
             }`}
           >
-            <div className={`w-10 h-10 rounded-lg border shrink-0 flex flex-col items-center justify-center font-display ${ghResult ? gradeBadgeClasses(ghResult.grade) : 'text-slate-500 bg-slate-100 border-slate-200'}`}>
-              <span className="text-xs font-bold leading-none">{ghResult ? ghResult.grade : '—'}</span>
-              <span className="text-[9px] font-mono tabular-nums">{ghResult ? ghResult.score : 'n/a'}</span>
+            <div className={`w-10 h-10 rounded-lg border shrink-0 flex flex-col items-center justify-center font-display ${ghResult && !isGhSample ? gradeBadgeClasses(ghResult.grade) : 'text-slate-500 bg-slate-100 border-slate-200'}`}>
+              <span className="text-xs font-bold leading-none">{ghResult && !isGhSample ? ghResult.grade : '—'}</span>
+              <span className="text-[9px] font-mono tabular-nums">{ghResult && !isGhSample ? ghResult.score : 'demo'}</span>
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-slate-900">GitHub &amp; CI</div>
               <div className="text-[11px] text-slate-600 truncate tabular-nums">
-                {ghResult ? `${ghResult.findings.length} finding(s) · ${ghResult.repo}` : 'Import JSON or YAML'}
+                {ghResult && !isGhSample ? `${ghResult.findings.length} finding(s) · ${ghResult.repo}` : 'Not scanned yet · import JSON/YAML'}
               </div>
             </div>
           </button>
         </div>
 
-        <div className="px-4 py-2.5 bg-[#F8FAFF] border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
-          <Lock className="h-3 w-3 text-[#0F766E] shrink-0" aria-hidden="true" />
-          <span>
-            <code className="font-mono text-slate-700">connect-src &apos;self&apos;</code> · Source code &amp; GitHub tokens never leave your browser; Live Audit sends only the public URL to <code className="font-mono text-slate-700">/api/website-audit.php</code>.
-          </span>
+        <div className="px-4 py-2.5 bg-[#F8FAFF] border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="h-3 w-3 text-[#0F766E] shrink-0" aria-hidden="true" />
+            <span>
+              <code className="font-mono text-slate-700">connect-src &apos;self&apos;</code> · Source code &amp; GitHub tokens stay in your browser; website scans send only the public URL to <code className="font-mono text-slate-700">/api/website-audit.php</code> (zero responses stored).
+            </span>
+          </div>
+          <a
+            href="https://github.com/mnijhara/Compy-OS"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-[#1D4ED8] hover:underline whitespace-nowrap shrink-0"
+          >
+            Inspect source on GitHub →
+          </a>
         </div>
       </section>
     </div>

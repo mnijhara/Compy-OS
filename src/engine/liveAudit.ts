@@ -1,13 +1,27 @@
 import { redactSecrets } from './export';
+import {
+  FREE_WEBSITE_SCAN_LIMITATIONS,
+  FREE_WEBSITE_SCAN_SCOPE,
+  mapRuleCodeToFrameworks,
+} from './frameworks';
 import { auditSecurityHeaders, type HeaderAuditFinding, type HeaderAuditResult } from './selfAssessment';
 import type { FindingSeverity, LocalFile } from './types';
 
 export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
 
+export interface EmailDnsInfo {
+  domain: string;
+  spf: string[];
+  dmarc: string[];
+  caa: string[];
+  dkimSelectorsFound: string[];
+  mxCount: number;
+}
+
 export interface ExternalFinding {
   id: string;
   code?: string;
-  source: 'headers' | 'tls' | 'redirects' | 'discovery' | 'github' | 'workflow';
+  source: 'headers' | 'tls' | 'redirects' | 'discovery' | 'dns' | 'github' | 'workflow';
   severity: FindingSeverity;
   title: string;
   observed: string;
@@ -24,6 +38,9 @@ export interface WebsiteAuditResult {
   grade: SecurityGrade;
   statusChain: string[];
   finalHeaders: string;
+  tlsProtocol?: string;
+  tlsDaysRemaining?: number | null;
+  dns?: EmailDnsInfo | null;
   headerResult: HeaderAuditResult;
   findings: ExternalFinding[];
   passedChecks: string[];
@@ -195,6 +212,24 @@ export interface LiveWebsiteSnapshotPayload {
   tlsDaysRemaining: number | null;
   securityTxt: string;
   robotsTxt: string;
+  dns?: EmailDnsInfo | null;
+}
+
+function parseEmailDnsPayload(raw: unknown): EmailDnsInfo | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const toStrArray = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+  const domain = typeof obj.domain === 'string' ? obj.domain.trim() : '';
+  if (!domain) return null;
+  return {
+    domain,
+    spf: toStrArray(obj.spf),
+    dmarc: toStrArray(obj.dmarc),
+    caa: toStrArray(obj.caa),
+    dkimSelectorsFound: toStrArray(obj.dkimSelectorsFound),
+    mxCount: typeof obj.mxCount === 'number' && Number.isFinite(obj.mxCount) ? obj.mxCount : 0,
+  };
 }
 
 export type LiveWebsiteAuditFetchResult =
@@ -214,7 +249,7 @@ export async function runLiveWebsiteAudit(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: checked.url }),
-      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(16000) : undefined,
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(18000) : undefined,
     });
     const text = await res.text();
     let parsed: Record<string, unknown> | null = null;
@@ -251,6 +286,7 @@ export async function runLiveWebsiteAudit(
       tlsDaysRemaining: typeof parsed.tlsDaysRemaining === 'number' ? parsed.tlsDaysRemaining : null,
       securityTxt: typeof parsed.securityTxt === 'string' ? parsed.securityTxt : '',
       robotsTxt: typeof parsed.robotsTxt === 'string' ? parsed.robotsTxt : '',
+      dns: parseEmailDnsPayload(parsed.dns),
     };
     return {
       ok: true,
@@ -415,6 +451,7 @@ export function auditWebsiteSnapshot(input: {
   tlsDaysRemaining?: number | null;
   securityTxt?: string;
   robotsTxt?: string;
+  dns?: EmailDnsInfo | null;
 }): WebsiteAuditResult {
   const checkedUrl = validateAuditUrl(input.targetUrl);
   const url = checkedUrl.valid ? checkedUrl.url : input.targetUrl.trim();
@@ -426,8 +463,9 @@ export function auditWebsiteSnapshot(input: {
   let effectiveTlsDays = input.tlsDaysRemaining ?? null;
   let effectiveSecurityTxt = input.securityTxt?.trim() || '';
   let effectiveRobotsTxt = input.robotsTxt?.trim() || '';
+  let effectiveDns: EmailDnsInfo | null = input.dns ?? null;
 
-  // Allow directly pasting JSON output from comply-os-web-audit.mjs
+  // Allow directly pasting JSON output from comply-os-web-audit.mjs or /api/website-audit.php
   if (effectiveRaw.startsWith('{')) {
     try {
       const parsed = JSON.parse(effectiveRaw) as Record<string, unknown>;
@@ -445,6 +483,9 @@ export function auditWebsiteSnapshot(input: {
       }
       if (!effectiveRobotsTxt && typeof parsed.robotsTxt === 'string') {
         effectiveRobotsTxt = parsed.robotsTxt;
+      }
+      if (!effectiveDns && parsed.dns) {
+        effectiveDns = parseEmailDnsPayload(parsed.dns);
       }
     } catch {
       // Treat as raw headers text if not valid JSON
@@ -643,6 +684,131 @@ export function auditWebsiteSnapshot(input: {
     }
   }
 
+  // Email Domain Security & CAA DNS checks (free scan)
+  if (effectiveDns) {
+    const dnsDomain = effectiveDns.domain;
+    // 1. SPF
+    if (effectiveDns.spf.length === 0) {
+      findings.push({
+        id: 'dns-spf-missing',
+        code: 'DNS-SPF-001',
+        source: 'dns',
+        severity: effectiveDns.mxCount > 0 ? 'high' : 'medium',
+        title: `Missing SPF email authentication record (${dnsDomain})`,
+        observed: `No v=spf1 TXT record found on ${dnsDomain}`,
+        impact: 'Anyone can spoof emails pretending to come from your domain, exposing staff, students, and customers to phishing.',
+        remediation: `Publish a TXT record on ${dnsDomain} authorizing only your mail providers (e.g., Google Workspace, Microsoft 365, or Zoho) and ending with -all or ~all.`,
+        fixCommand: `${dnsDomain}. TXT "v=spf1 include:_spf.google.com ~all"`,
+      });
+    } else {
+      const spfVal = effectiveDns.spf[0];
+      if (effectiveDns.spf.length > 1) {
+        findings.push({
+          id: 'dns-spf-multiple',
+          code: 'DNS-SPF-002',
+          source: 'dns',
+          severity: 'medium',
+          title: `Multiple SPF TXT records found (${dnsDomain})`,
+          observed: `${effectiveDns.spf.length} v=spf1 records present`,
+          impact: 'RFC 7208 treats multiple SPF records as a PermError, causing receiving mail servers to fail SPF validation.',
+          remediation: 'Combine all include: mechanisms into a single v=spf1 TXT record.',
+        });
+      } else if (/\+all\b/i.test(spfVal)) {
+        findings.push({
+          id: 'dns-spf-permissive',
+          code: 'DNS-SPF-002',
+          source: 'dns',
+          severity: 'high',
+          title: `Overly permissive SPF record (+all) on ${dnsDomain}`,
+          observed: spfVal,
+          impact: '+all explicitly authorizes every IP on the internet to send email as your domain.',
+          remediation: 'Replace +all with -all (hard fail) or ~all (soft fail) after listing authorized senders.',
+          fixCommand: spfVal.replace(/\+all\b/i, '~all'),
+        });
+      } else if (/\?all\b/i.test(spfVal)) {
+        findings.push({
+          id: 'dns-spf-neutral',
+          code: 'DNS-SPF-002',
+          source: 'dns',
+          severity: 'low',
+          title: `SPF uses neutral qualifier (?all) on ${dnsDomain}`,
+          observed: spfVal,
+          impact: 'Neutral SPF provides weak protection against domain spoofing.',
+          remediation: 'Tighten ?all to ~all or -all once all legitimate sending services are listed.',
+        });
+      } else {
+        passedChecks.push(`SPF record configured on ${dnsDomain} (${spfVal.slice(0, 90)})`);
+      }
+    }
+
+    // 2. DMARC
+    if (effectiveDns.dmarc.length === 0) {
+      findings.push({
+        id: 'dns-dmarc-missing',
+        code: 'DNS-DMARC-001',
+        source: 'dns',
+        severity: effectiveDns.mxCount > 0 ? 'high' : 'medium',
+        title: `Missing DMARC record (_dmarc.${dnsDomain})`,
+        observed: `No v=DMARC1 TXT record found at _dmarc.${dnsDomain}`,
+        impact: 'Without DMARC, mail receivers have no instruction to quarantine or reject spoofed emails claiming to be from your domain.',
+        remediation: `Start with a monitoring DMARC TXT record at _dmarc.${dnsDomain} (p=none with rua=), then move to p=quarantine and p=reject.`,
+        fixCommand: `_dmarc.${dnsDomain}. TXT "v=DMARC1; p=quarantine; rua=mailto:dmarc@${dnsDomain}; pct=100"`,
+      });
+    } else {
+      const dmarcVal = effectiveDns.dmarc[0];
+      const policyMatch = /\bp\s*=\s*(none|quarantine|reject)\b/i.exec(dmarcVal);
+      const policy = policyMatch?.[1]?.toLowerCase() ?? 'none';
+      if (policy === 'none') {
+        findings.push({
+          id: 'dns-dmarc-none',
+          code: 'DNS-DMARC-002',
+          source: 'dns',
+          severity: 'medium',
+          title: `DMARC is in monitor-only mode (p=none) on ${dnsDomain}`,
+          observed: dmarcVal,
+          impact: 'p=none reports spoofing attempts but does not block or quarantine forged messages.',
+          remediation: 'After reviewing aggregate reports (rua=), advance the policy to p=quarantine and eventually p=reject.',
+          fixCommand: dmarcVal.replace(/\bp\s*=\s*none\b/i, 'p=quarantine'),
+        });
+      } else {
+        passedChecks.push(`DMARC policy enforced (${policy}) on _dmarc.${dnsDomain}`);
+      }
+    }
+
+    // 3. Common DKIM selector check (best-effort; custom selectors may exist)
+    if (effectiveDns.dkimSelectorsFound.length > 0) {
+      passedChecks.push(`DKIM selector(s) detected on ${dnsDomain}: ${effectiveDns.dkimSelectorsFound.join(', ')}`);
+    } else if (effectiveDns.mxCount > 0) {
+      findings.push({
+        id: 'dns-dkim-not-found',
+        code: 'DNS-DKIM-001',
+        source: 'dns',
+        severity: 'low',
+        title: `No common DKIM selector detected on ${dnsDomain}`,
+        observed: 'Checked default, google, selector1, selector2, k1, s1, s2, zoho',
+        impact: 'If DKIM is not enabled, outbound mail cannot be cryptographically verified against tampering. (Custom selectors are not auto-discovered.)',
+        remediation: 'Confirm DKIM signing is enabled in your email provider (Google Workspace, Microsoft 365, Zoho, etc.). Ignore if you already use a custom selector.',
+      });
+    }
+
+    // 4. CAA record (restricts which CAs can issue TLS certificates)
+    if (effectiveDns.caa.length > 0) {
+      passedChecks.push(`CAA certificate restriction published on ${dnsDomain} (${effectiveDns.caa.length} record(s))`);
+    } else {
+      findings.push({
+        id: 'dns-caa-missing',
+        code: 'DNS-CAA-001',
+        source: 'dns',
+        severity: 'low',
+        title: `No CAA record restricts TLS certificate issuance (${dnsDomain})`,
+        observed: `No CAA record on ${dnsDomain}`,
+        impact: 'Any public Certificate Authority can issue certificates for your domain if validation is ever hijacked.',
+        remediation: 'Publish a DNS CAA record listing only your approved CA (e.g., letsencrypt.org or pki.goog).',
+        fixCommand: `${dnsDomain}. CAA 0 issue "letsencrypt.org"`,
+      });
+    }
+  }
+
   const { bySeverity, score, grade } = summarizeFindings(findings);
   return {
     targetUrl: url,
@@ -652,6 +818,9 @@ export function auditWebsiteSnapshot(input: {
     grade,
     statusChain,
     finalHeaders: finalHeaderBlock.trim(),
+    tlsProtocol: effectiveTlsProtocol || undefined,
+    tlsDaysRemaining: effectiveTlsDays,
+    dns: effectiveDns,
     headerResult,
     findings,
     passedChecks,
@@ -1188,22 +1357,142 @@ main().catch((err) => {
 `;
 }
 
+export interface PortfolioSiteEntry {
+  url: string;
+  hostname: string;
+  status: 'ok' | 'error';
+  error?: string;
+  checkedAt: string;
+  result?: WebsiteAuditResult;
+  rawJson?: string;
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  const s = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function exportPortfolioCsv(entries: PortfolioSiteEntry[]): string {
+  const header = [
+    'URL',
+    'Hostname',
+    'Status',
+    'Grade',
+    'Score',
+    'Critical',
+    'High',
+    'Medium',
+    'Low',
+    'SPF',
+    'DMARC',
+    'CAA',
+    'TLS_Days_Remaining',
+    'Checked_At',
+    'Rule_Codes',
+    'DPDP_Rule_6_Controls',
+    'Scope_Note',
+  ].join(',');
+
+  const rows = entries.map((e) => {
+    if (e.status !== 'ok' || !e.result) {
+      return [
+        csvCell(e.url),
+        csvCell(e.hostname),
+        csvCell('error'),
+        csvCell('—'),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
+        csvCell(e.checkedAt),
+        csvCell(e.error ?? 'Scan failed'),
+        csvCell(''),
+        csvCell(FREE_WEBSITE_SCAN_SCOPE),
+      ].join(',');
+    }
+    const r = e.result;
+    const spfState = !r.dns ? 'n/a' : r.dns.spf.length === 0 ? 'Missing' : /\+all\b/i.test(r.dns.spf[0]) ? 'Weak (+all)' : 'Present';
+    const dmarcState = !r.dns ? 'n/a' : r.dns.dmarc.length === 0 ? 'Missing' : /\bp\s*=\s*none\b/i.test(r.dns.dmarc[0]) ? 'Monitor (p=none)' : 'Enforced';
+    const caaState = !r.dns ? 'n/a' : r.dns.caa.length > 0 ? 'Present' : 'Missing';
+    const codes = Array.from(new Set(r.findings.map((f) => f.code).filter(Boolean))).join('; ');
+    const dpdp = Array.from(new Set(r.findings.map((f) => mapRuleCodeToFrameworks(f.code).dpdpRule6))).join('; ');
+    return [
+      csvCell(r.targetUrl),
+      csvCell(r.hostname),
+      csvCell('ok'),
+      csvCell(r.grade),
+      csvCell(r.score),
+      csvCell(r.bySeverity.critical),
+      csvCell(r.bySeverity.high),
+      csvCell(r.bySeverity.medium),
+      csvCell(r.bySeverity.low),
+      csvCell(spfState),
+      csvCell(dmarcState),
+      csvCell(caaState),
+      csvCell(r.tlsDaysRemaining ?? ''),
+      csvCell(e.checkedAt),
+      csvCell(codes),
+      csvCell(dpdp),
+      csvCell(FREE_WEBSITE_SCAN_SCOPE),
+    ].join(',');
+  });
+
+  return [header, ...rows].join('\n');
+}
+
+export function exportPortfolioMarkdown(entries: PortfolioSiteEntry[]): string {
+  const okEntries = entries.filter((e) => e.status === 'ok' && e.result);
+  const avgScore = okEntries.length > 0
+    ? Math.round(okEntries.reduce((sum, e) => sum + (e.result?.score ?? 0), 0) / okEntries.length)
+    : 0;
+  const lines = [
+    '# Comply OS — Organisation Multi-Site Security Report',
+    '',
+    `- **Generated:** ${new Date().toISOString()}`,
+    `- **Sites Scanned:** ${okEntries.length}/${entries.length}`,
+    `- **Average Score:** ${okEntries.length > 0 ? `${scoreToGrade(avgScore)} (${avgScore}/100)` : '—'}`,
+    `- **Scope:** ${FREE_WEBSITE_SCAN_SCOPE}`,
+    `- **Limitations:** ${FREE_WEBSITE_SCAN_LIMITATIONS}`,
+    '',
+    '| Site | Grade | Score | Crit | High | Med | Low | SPF | DMARC | TLS Days |',
+    '| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+    ...entries.map((e) => {
+      if (e.status !== 'ok' || !e.result) {
+        return `| ${e.hostname} | Error | — | — | — | — | — | — | — | — |`;
+      }
+      const r = e.result;
+      const spf = !r.dns ? '—' : r.dns.spf.length === 0 ? 'Missing' : /\+all\b/i.test(r.dns.spf[0]) ? '+all' : 'OK';
+      const dmarc = !r.dns ? '—' : r.dns.dmarc.length === 0 ? 'Missing' : /\bp\s*=\s*none\b/i.test(r.dns.dmarc[0]) ? 'p=none' : 'OK';
+      return `| ${r.hostname} | **${r.grade}** | ${r.score}/100 | ${r.bySeverity.critical} | ${r.bySeverity.high} | ${r.bySeverity.medium} | ${r.bySeverity.low} | ${spf} | ${dmarc} | ${r.tlsDaysRemaining ?? '—'} |`;
+    }),
+  ];
+  return lines.join('\n');
+}
+
 export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
   const lines = [
-    `# Comply OS Live Website Audit: ${result.hostname}`,
+    `# Comply OS Passive Website Audit: ${result.hostname}`,
     '',
     `- **Target URL:** ${result.targetUrl}`,
     `- **Grade:** ${result.grade} (${result.score}/100)`,
+    `- **Scope:** ${FREE_WEBSITE_SCAN_SCOPE}`,
+    `- **Limitations:** ${FREE_WEBSITE_SCAN_LIMITATIONS}`,
     `- **Findings:** ${result.findings.length} (Critical: ${result.bySeverity.critical}, High: ${result.bySeverity.high}, Medium: ${result.bySeverity.medium}, Low: ${result.bySeverity.low})`,
-    `- **Execution Mode:** Local snapshot inspection (0 outbound probes from browser)`,
     '',
     '## Findings',
     '',
     ...(result.findings.length === 0
-      ? ['No website hardening issues detected in this snapshot.']
-      : result.findings.map((f) =>
-          `- **[${f.severity.toUpperCase()}]${f.code ? ` \`${f.code}\`` : ''} ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
-        )),
+      ? ['No passive header, TLS, or email DNS issues detected in this snapshot.']
+      : result.findings.map((f) => {
+          const fw = mapRuleCodeToFrameworks(f.code);
+          return `- **[${f.severity.toUpperCase()}]${f.code ? ` \`${f.code}\`` : ''} ${f.title}** (${f.source})\n  - DPDP Rules Mapping: ${fw.dpdpRule6}\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`;
+        })),
     '',
     '## Passed Checks',
     ...result.passedChecks.map((p) => `- ${p}`),
@@ -1214,6 +1503,7 @@ export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
 export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
   return JSON.stringify(
     {
+      schemaVersion: '1.12.0',
       tool: 'Comply OS Website Audit',
       exportedAt: new Date().toISOString(),
       targetUrl: result.targetUrl,
@@ -1221,11 +1511,17 @@ export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
       isHttps: result.isHttps,
       score: result.score,
       grade: result.grade,
+      scope: FREE_WEBSITE_SCAN_SCOPE,
+      limitations: FREE_WEBSITE_SCAN_LIMITATIONS,
       statusChain: result.statusChain,
+      tlsProtocol: result.tlsProtocol ?? null,
+      tlsDaysRemaining: result.tlsDaysRemaining ?? null,
+      dns: result.dns ?? null,
       bySeverity: result.bySeverity,
       findings: result.findings.map((f) => ({
         ...f,
         observed: redactSecrets(f.observed),
+        frameworks: mapRuleCodeToFrameworks(f.code),
       })),
       passedChecks: result.passedChecks,
     },
@@ -1248,9 +1544,10 @@ export function exportGitHubAuditMarkdown(result: GitHubAuditResult): string {
     '',
     ...(result.findings.length === 0
       ? ['No governance or workflow issues detected.']
-      : result.findings.map((f) =>
-          `- **[${f.severity.toUpperCase()}]${f.code ? ` \`${f.code}\`` : ''} ${f.title}** (${f.source})\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`
-        )),
+      : result.findings.map((f) => {
+          const fw = mapRuleCodeToFrameworks(f.code);
+          return `- **[${f.severity.toUpperCase()}]${f.code ? ` \`${f.code}\`` : ''} ${f.title}** (${f.source})\n  - DPDP Rules Mapping: ${fw.dpdpRule6}\n  - Observed: \`${redactSecrets(f.observed)}\`\n  - Fix: ${f.remediation}`;
+        })),
     '',
     '## Passed Checks',
     ...result.passedChecks.map((p) => `- ${p}`),
@@ -1261,6 +1558,7 @@ export function exportGitHubAuditMarkdown(result: GitHubAuditResult): string {
 export function exportGitHubAuditJson(result: GitHubAuditResult): string {
   return JSON.stringify(
     {
+      schemaVersion: '1.12.0',
       tool: 'Comply OS GitHub Audit',
       exportedAt: new Date().toISOString(),
       repo: result.repo,
@@ -1273,6 +1571,7 @@ export function exportGitHubAuditJson(result: GitHubAuditResult): string {
       findings: result.findings.map((f) => ({
         ...f,
         observed: redactSecrets(f.observed),
+        frameworks: mapRuleCodeToFrameworks(f.code),
       })),
       passedChecks: result.passedChecks,
     },
@@ -1284,6 +1583,7 @@ export function exportGitHubAuditJson(result: GitHubAuditResult): string {
 export function exportUnifiedInfoSecDossierMarkdown(params: {
   codeReport: {
     projectName: string;
+    sourceType?: string;
     summary: {
       totalFilesScanned: number;
       activeFindings: number;
@@ -1293,8 +1593,11 @@ export function exportUnifiedInfoSecDossierMarkdown(params: {
   };
   websiteResult: WebsiteAuditResult;
   githubResult: GitHubAuditResult | null;
+  isWebSample?: boolean;
+  isGhSample?: boolean;
 }): string {
-  const { codeReport, websiteResult, githubResult } = params;
+  const { codeReport, websiteResult, githubResult, isWebSample, isGhSample } = params;
+  const isCodeSample = codeReport.sourceType === 'sample';
   const codeDeduction =
     codeReport.summary.bySeverity.critical * 20 +
     codeReport.summary.bySeverity.high * 8 +
@@ -1305,23 +1608,28 @@ export function exportUnifiedInfoSecDossierMarkdown(params: {
   const lines = [
     `# Comply OS Product Security & InfoSec Audit Dossier`,
     '',
-    `- **Application / Codebase:** ${codeReport.projectName}`,
-    `- **Generated Locally:** ${new Date().toISOString()} (0 bytes uploaded)`,
+    `- **Generated:** ${new Date().toISOString()}`,
+    `- **Website Scan Scope:** ${FREE_WEBSITE_SCAN_SCOPE}`,
+    `- **Limitations:** ${FREE_WEBSITE_SCAN_LIMITATIONS}`,
     '',
     '## Executive 3-Pillar Scorecard',
     '',
     '| Pillar | Target | Grade | Score | Critical | High | Medium | Low |',
     '| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |',
-    `| **Source Code** | ${codeReport.projectName} (${codeReport.summary.totalFilesScanned} files) | **${codeGrade}** | ${codeScore}/100 | ${codeReport.summary.bySeverity.critical} | ${codeReport.summary.bySeverity.high} | ${codeReport.summary.bySeverity.medium} | ${codeReport.summary.bySeverity.low} |`,
-    `| **Live Website** | ${websiteResult.hostname} | **${websiteResult.grade}** | ${websiteResult.score}/100 | ${websiteResult.bySeverity.critical} | ${websiteResult.bySeverity.high} | ${websiteResult.bySeverity.medium} | ${websiteResult.bySeverity.low} |`,
-    githubResult
+    isCodeSample
+      ? `| **Source Code** | Not scanned yet (sample demo hidden) | — | — | — | — | — | — |`
+      : `| **Source Code** | ${codeReport.projectName} (${codeReport.summary.totalFilesScanned} files) | **${codeGrade}** | ${codeScore}/100 | ${codeReport.summary.bySeverity.critical} | ${codeReport.summary.bySeverity.high} | ${codeReport.summary.bySeverity.medium} | ${codeReport.summary.bySeverity.low} |`,
+    isWebSample
+      ? `| **Live Website** | Not scanned yet (sample demo hidden) | — | — | — | — | — | — |`
+      : `| **Live Website** | ${websiteResult.hostname} | **${websiteResult.grade}** | ${websiteResult.score}/100 | ${websiteResult.bySeverity.critical} | ${websiteResult.bySeverity.high} | ${websiteResult.bySeverity.medium} | ${websiteResult.bySeverity.low} |`,
+    githubResult && !isGhSample
       ? `| **GitHub / CI** | ${githubResult.repo} | **${githubResult.grade}** | ${githubResult.score}/100 | ${githubResult.bySeverity.critical} | ${githubResult.bySeverity.high} | ${githubResult.bySeverity.medium} | ${githubResult.bySeverity.low} |`
-      : `| **GitHub / CI** | Not provided | — | — | — | — | — | — |`,
+      : `| **GitHub / CI** | Not scanned yet | — | — | — | — | — | — |`,
     '',
     '---',
     '',
     exportWebsiteAuditMarkdown(websiteResult),
-    ...(githubResult ? ['', '---', '', exportGitHubAuditMarkdown(githubResult)] : []),
+    ...(githubResult && !isGhSample ? ['', '---', '', exportGitHubAuditMarkdown(githubResult)] : []),
   ];
   return lines.join('\n');
 }

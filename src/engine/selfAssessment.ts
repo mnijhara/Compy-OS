@@ -500,23 +500,41 @@ export function auditSecurityHeaders(rawHeaders: string): HeaderAuditResult {
     }
   });
 
-  // 10. Cache-Control safety on cookie-bearing (authenticated) responses
+  // 10. Cache-Control safety on cookie-bearing responses carrying likely session/auth cookies
+  const isLikelySessionCookie = (cookieLine: string): boolean => {
+    const rawName = (cookieLine.split('=')[0] ?? '').trim().toLowerCase();
+    if (!rawName) return false;
+    // Ignore well-known non-auth cookies (CDN bot guards, analytics, consent, CSRF tokens, load-balancer affinity)
+    if (/^(?:__cf_bm|_cfuvid|cf_clearance|_ga|_gid|_gat|_fbp|_gcl_|utm_|lang|locale|theme|consent|cookie_consent|xsrf-token|csrf|csrftoken|awsalb|awsalbcors|__cflb)/i.test(rawName)) {
+      return false;
+    }
+    return /^(?:__host-|__secure-)|(?:^|[_.-])(?:session|sess|sid|phpsessid|jsessionid|asp\.net_sessionid|connect\.sid|laravel_session|wordpress_logged_in|auth|id_token|access_token|refresh_token|jwt|sso|login)(?:$|[_.-])/i.test(rawName);
+  };
+
   if (cookies.length > 0) {
+    const sessionCookies = cookies.filter(isLikelySessionCookie);
     const cacheControl = getFirst('cache-control');
-    if (!cacheControl || (!/\bno-store\b/i.test(cacheControl) && !/\bprivate\b/i.test(cacheControl))) {
-      findings.push({
-        id: 'hdr-cache-auth',
-        header: 'Cache-Control',
-        severity: cacheControl && /\bpublic\b/i.test(cacheControl) ? 'high' : 'medium',
-        status: cacheControl ? 'weak' : 'missing',
-        title: 'Authenticated response lacks Cache-Control: no-store or private',
-        observed: cacheControl ?? 'Not present (while Set-Cookie is issued)',
-        impact: 'Shared CDNs or intermediate proxies may cache sensitive responses carrying session identifiers.',
-        remediation: 'Return Cache-Control: no-store on responses that issue session cookies or contain user-specific data.',
-        recommendedHeader: 'Cache-Control: no-store',
-      });
+    if (sessionCookies.length > 0) {
+      if (!cacheControl || (!/\bno-store\b/i.test(cacheControl) && !/\bprivate\b/i.test(cacheControl))) {
+        const names = sessionCookies.map((c) => c.split('=')[0]?.trim()).filter(Boolean).slice(0, 3).join(', ');
+        findings.push({
+          id: 'hdr-cache-auth',
+          header: 'Cache-Control',
+          severity: cacheControl && /\bpublic\b/i.test(cacheControl) ? 'high' : 'medium',
+          status: cacheControl ? 'weak' : 'missing',
+          title: 'Session-cookie response lacks Cache-Control: no-store or private',
+          observed: `${cacheControl ?? 'Not present'} (session cookie: ${names || 'detected'})`,
+          impact: 'Shared CDNs or intermediate proxies may cache sensitive responses carrying session identifiers.',
+          remediation: 'Return Cache-Control: no-store on responses that issue session cookies or contain user-specific data.',
+          recommendedHeader: 'Cache-Control: no-store',
+        });
+      } else {
+        passedChecks.push(`Cache-Control protects session-cookie response (${cacheControl})`);
+      }
+    } else if (cacheControl && (/\bno-store\b/i.test(cacheControl) || /\bprivate\b/i.test(cacheControl))) {
+      passedChecks.push(`Cache-Control restricts shared caching (${cacheControl})`);
     } else {
-      passedChecks.push(`Cache-Control protects cookie-bearing response (${cacheControl})`);
+      passedChecks.push('Only non-session cookie(s) detected on this response (no auth cache warning raised)');
     }
   }
 

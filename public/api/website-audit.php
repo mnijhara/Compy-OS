@@ -407,6 +407,103 @@ if ((microtime(true) - $startTime) <= 11.0) {
     }
 }
 
+function extractRegistrableDomain(string $host): string {
+    $parts = explode('.', strtolower(trim($host, '.')));
+    $count = count($parts);
+    if ($count <= 2) return implode('.', $parts);
+    $lastTwo = $parts[$count - 2] . '.' . $parts[$count - 1];
+    $multiPartTlds = [
+        'co.in', 'org.in', 'ac.in', 'edu.in', 'gov.in', 'net.in', 'res.in', 'bank.in', 'fin.in', 'gen.in', 'firm.in',
+        'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk',
+        'com.au', 'org.au', 'edu.au', 'net.au',
+        'co.jp', 'co.nz', 'com.sg', 'com.br', 'co.za',
+    ];
+    if ($count >= 3 && in_array($lastTwo, $multiPartTlds, true)) {
+        return $parts[$count - 3] . '.' . $lastTwo;
+    }
+    return $lastTwo;
+}
+
+/**
+ * Passive public DNS inspection for email spoofing defense & certificate authority controls.
+ * Queries public TXT/DMARC/MX/CAA/DKIM records only; zero target data stored or logged.
+ * @return array{domain:string,spf:string[],dmarc:string[],caa:string[],dkimSelectorsFound:string[],mxCount:int}
+ */
+function inspectEmailDns(string $host): array {
+    $domain = extractRegistrableDomain($host);
+    $spf = [];
+    $dmarc = [];
+    $caa = [];
+    $dkimFound = [];
+    $mxCount = 0;
+
+    $txtRecords = @dns_get_record($domain, DNS_TXT);
+    if (is_array($txtRecords)) {
+        foreach ($txtRecords as $rec) {
+            $txt = trim((string) ($rec['txt'] ?? ''));
+            if ($txt !== '' && stripos($txt, 'v=spf1') === 0) {
+                $spf[] = $txt;
+            }
+        }
+    }
+
+    $dmarcRecords = @dns_get_record('_dmarc.' . $domain, DNS_TXT);
+    if (is_array($dmarcRecords)) {
+        foreach ($dmarcRecords as $rec) {
+            $txt = trim((string) ($rec['txt'] ?? ''));
+            if ($txt !== '' && stripos($txt, 'v=DMARC1') === 0) {
+                $dmarc[] = $txt;
+            }
+        }
+    }
+
+    $mxRecords = @dns_get_record($domain, DNS_MX);
+    if (is_array($mxRecords)) {
+        $mxCount = count($mxRecords);
+    }
+
+    if (defined('DNS_CAA')) {
+        $caaRecords = @dns_get_record($domain, DNS_CAA);
+        if (is_array($caaRecords)) {
+            foreach ($caaRecords as $rec) {
+                $tag = (string) ($rec['tag'] ?? '');
+                $val = (string) ($rec['value'] ?? '');
+                if ($tag !== '' && $val !== '') {
+                    $caa[] = trim($tag . ' ' . $val);
+                }
+            }
+        }
+    }
+
+    // Check common DKIM selectors (best-effort hint; orgs may also use custom selectors)
+    $selectors = ['default', 'google', 'selector1', 'selector2', 'k1', 's1', 's2', 'zoho'];
+    $deadline = microtime(true) + 2.5;
+    foreach ($selectors as $sel) {
+        if (microtime(true) > $deadline) break;
+        $dkimRecords = @dns_get_record($sel . '._domainkey.' . $domain, DNS_TXT);
+        if (is_array($dkimRecords)) {
+            foreach ($dkimRecords as $rec) {
+                $txt = trim((string) ($rec['txt'] ?? ''));
+                if ($txt !== '' && (stripos($txt, 'v=DKIM1') !== false || stripos($txt, 'p=') !== false)) {
+                    $dkimFound[] = $sel;
+                    break;
+                }
+            }
+        }
+    }
+
+    return [
+        'domain' => $domain,
+        'spf' => array_values(array_unique($spf)),
+        'dmarc' => array_values(array_unique($dmarc)),
+        'caa' => array_values(array_unique($caa)),
+        'dkimSelectorsFound' => array_values(array_unique($dkimFound)),
+        'mxCount' => $mxCount,
+    ];
+}
+
+$dnsInfo = inspectEmailDns($finalTarget['host']);
+
 respondJson(200, [
     'tool' => 'Comply OS Website Audit',
     'mode' => 'server-passive',
@@ -417,4 +514,5 @@ respondJson(200, [
     'tlsDaysRemaining' => $tlsInfo['daysRemaining'],
     'securityTxt' => $securityTxt,
     'robotsTxt' => $robotsTxt,
+    'dns' => $dnsInfo,
 ]);

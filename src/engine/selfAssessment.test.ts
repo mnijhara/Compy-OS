@@ -68,6 +68,21 @@ Set-Cookie: sid=abc; HttpOnly; Secure; SameSite=Lax`;
   assert.equal(cacheFinding.severity, 'high');
 });
 
+test('auditSecurityHeaders does not raise authenticated Cache-Control warning for non-session cookies', () => {
+  const raw = `Strict-Transport-Security: max-age=31536000; includeSubDomains
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=()
+Cache-Control: public, max-age=300
+Set-Cookie: __cf_bm=redacted; HttpOnly; Secure; SameSite=None
+Set-Cookie: _ga=GA1.2.123; HttpOnly; Secure; SameSite=Lax
+Set-Cookie: XSRF-TOKEN=redacted; HttpOnly; Secure; SameSite=Lax`;
+  const result = auditSecurityHeaders(raw);
+  assert.equal(result.findings.find((f) => f.id === 'hdr-cache-auth'), undefined);
+  assert.ok(result.passedChecks.some((c) => c.includes('non-session cookie')));
+});
+
 test('auditSecurityHeaders flags HSTS missing includeSubDomains and deprecated X-XSS-Protection', () => {
   const raw = `Strict-Transport-Security: max-age=31536000
 X-XSS-Protection: 1; mode=block

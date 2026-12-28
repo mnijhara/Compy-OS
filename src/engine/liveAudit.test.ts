@@ -310,3 +310,74 @@ test('submitDetailedAuditSubscription validates email, handles success, server e
   assert.equal(fallback.ok, false);
   if (!fallback.ok) assert.equal(fallback.unavailable, true);
 });
+
+test('grades Email DNS (SPF, DMARC, DKIM, CAA), exports DPDP Rule 6 mappings, portfolio CSV/MD, and hides samples in dossier', async () => {
+  const {
+    exportPortfolioCsv,
+    exportPortfolioMarkdown,
+    exportUnifiedInfoSecDossierMarkdown,
+    exportWebsiteAuditJson,
+    auditWebsiteSnapshot,
+  } = await import('./liveAudit');
+
+  const missingDns = auditWebsiteSnapshot({
+    targetUrl: 'https://campus.example.edu.in',
+    rawHeaders: 'HTTP/2 200 OK\nStrict-Transport-Security: max-age=31536000; includeSubDomains',
+    dns: {
+      domain: 'example.edu.in',
+      spf: [],
+      dmarc: [],
+      caa: [],
+      dkimSelectorsFound: [],
+      mxCount: 2,
+    },
+  });
+  const codes = new Set(missingDns.findings.map((f) => f.code));
+  assert.equal(codes.has('DNS-SPF-001'), true);
+  assert.equal(codes.has('DNS-DMARC-001'), true);
+  assert.equal(codes.has('DNS-DKIM-001'), true);
+  assert.equal(codes.has('DNS-CAA-001'), true);
+
+  const jsonExport = JSON.parse(exportWebsiteAuditJson(missingDns));
+  assert.equal(jsonExport.schemaVersion, '1.12.0');
+  assert.ok(jsonExport.scope.includes('email DNS'));
+  const spfJson = jsonExport.findings.find((f: { code?: string }) => f.code === 'DNS-SPF-001');
+  assert.ok(spfJson?.frameworks?.dpdpRule6.includes('Rule 6'));
+
+  const csv = exportPortfolioCsv([
+    {
+      url: missingDns.targetUrl,
+      hostname: missingDns.hostname,
+      status: 'ok',
+      checkedAt: '2026-12-28T08:00:00.000Z',
+      result: missingDns,
+    },
+  ]);
+  assert.ok(csv.includes('DPDP_Rule_6_Controls'));
+  assert.ok(csv.includes('DNS-SPF-001'));
+  const md = exportPortfolioMarkdown([
+    {
+      url: missingDns.targetUrl,
+      hostname: missingDns.hostname,
+      status: 'ok',
+      checkedAt: '2026-12-28T08:00:00.000Z',
+      result: missingDns,
+    },
+  ]);
+  assert.ok(md.includes('campus.example.edu.in'));
+  assert.ok(md.includes('Missing'));
+
+  const dossier = exportUnifiedInfoSecDossierMarkdown({
+    codeReport: {
+      projectName: 'Payments Web Portal',
+      sourceType: 'sample',
+      summary: { totalFilesScanned: 5, activeFindings: 10, suppressedFindings: 0, bySeverity: { critical: 2, high: 3, medium: 3, low: 2 } },
+    },
+    websiteResult: missingDns,
+    githubResult: null,
+    isWebSample: false,
+    isGhSample: true,
+  });
+  assert.ok(dossier.includes('Not scanned yet (sample demo hidden)'));
+  assert.ok(!dossier.includes('Payments Web Portal'));
+});

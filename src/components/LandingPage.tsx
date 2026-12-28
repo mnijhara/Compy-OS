@@ -71,9 +71,14 @@ export function LandingPage({
   const [vaultImgFailed, setVaultImgFailed] = useState(false);
   const [quickUrl, setQuickUrl] = useState('');
   const [quickUrlError, setQuickUrlError] = useState<string | null>(null);
+  const [heroAuthorized, setHeroAuthorized] = useState(false);
 
   function handleQuickWebsiteAudit(e: React.FormEvent) {
     e.preventDefault();
+    if (!heroAuthorized) {
+      setQuickUrlError('Tick the authorization box below to confirm you own or are permitted to inspect this site.');
+      return;
+    }
     const check = validateAuditUrl(quickUrl);
     if (!check.valid) {
       setQuickUrlError(check.error);
@@ -297,6 +302,27 @@ export function LandingPage({
                     </button>
                   </div>
 
+                  <label className="flex items-start gap-2 px-1 pt-0.5 text-xs text-slate-700 cursor-pointer select-none">
+                    <input
+                      id="hero-web-authorized"
+                      type="checkbox"
+                      checked={heroAuthorized}
+                      onChange={(e) => {
+                        setHeroAuthorized(e.target.checked);
+                        if (e.target.checked && quickUrlError?.includes('authorization')) {
+                          setQuickUrlError(null);
+                        }
+                      }}
+                      className="mt-0.5 rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                    />
+                    <span>
+                      I own or am authorized to passively inspect this website.{' '}
+                      <span className="text-slate-500">
+                        (Checks public headers, TLS &amp; email DNS SPF/DMARC/CAA only — does not test logins or running app code.)
+                      </span>
+                    </span>
+                  </label>
+
                   {quickUrlError && (
                     <p role="alert" className="px-1 text-xs font-medium text-[#DC2626]">
                       {quickUrlError}
@@ -312,6 +338,10 @@ export function LandingPage({
                           type="button"
                           onClick={() => {
                             setQuickUrl(demoUrl);
+                            if (!heroAuthorized) {
+                              setQuickUrlError('Tick the authorization box above to confirm you own or are permitted to inspect this site.');
+                              return;
+                            }
                             setQuickUrlError(null);
                             onAuditWebsite(demoUrl);
                           }}
@@ -323,7 +353,7 @@ export function LandingPage({
                     </div>
                     <span className="inline-flex items-center gap-1 text-[#0F766E] font-medium">
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Read-only · Zero exploits
+                      Read-only · Zero responses stored
                     </span>
                   </div>
                 </form>
@@ -1127,49 +1157,62 @@ export function LandingPage({
 
       {/* Quiet Footer */}
       <footer className="bg-white border-t border-slate-200/80">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="sm" />
-            <span aria-hidden="true">·</span>
-            <span>Stealth Sovereign Security &amp; Outage Assurance</span>
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4 text-xs text-slate-500">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <BrandLogo size="sm" />
+              <span aria-hidden="true">·</span>
+              <span>Sovereign Security &amp; Outage Assurance</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-5">
+              <button
+                type="button"
+                onClick={() => onLaunchConsole('workspace')}
+                className="hover:text-[#1D4ED8] transition-colors"
+              >
+                Audit Workspace
+              </button>
+              <button
+                type="button"
+                onClick={() => onLaunchConsole('rollout')}
+                className="hover:text-[#1D4ED8] transition-colors"
+              >
+                Rollout Gate
+              </button>
+              <button
+                type="button"
+                onClick={() => onLaunchConsole('selfcheck')}
+                className="hover:text-[#1D4ED8] transition-colors"
+              >
+                Ethical Testing
+              </button>
+              <button
+                type="button"
+                onClick={() => onLaunchConsole('policy')}
+                className="hover:text-[#1D4ED8] transition-colors"
+              >
+                Policy &amp; Rules
+              </button>
+              <button
+                type="button"
+                onClick={() => onLaunchConsole('privacy')}
+                className="hover:text-[#1D4ED8] transition-colors"
+              >
+                Local CLI &amp; Privacy
+              </button>
+              <a
+                href="https://github.com/mnijhara/Compy-OS"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#1D4ED8] transition-colors font-medium"
+              >
+                Verify Scanner Source (GitHub)
+              </a>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
-            <button
-              type="button"
-              onClick={() => onLaunchConsole('workspace')}
-              className="hover:text-[#1D4ED8] transition-colors"
-            >
-              Audit Workspace
-            </button>
-            <button
-              type="button"
-              onClick={() => onLaunchConsole('rollout')}
-              className="hover:text-[#1D4ED8] transition-colors"
-            >
-              Rollout Gate
-            </button>
-            <button
-              type="button"
-              onClick={() => onLaunchConsole('selfcheck')}
-              className="hover:text-[#1D4ED8] transition-colors"
-            >
-              Ethical Testing
-            </button>
-            <button
-              type="button"
-              onClick={() => onLaunchConsole('policy')}
-              className="hover:text-[#1D4ED8] transition-colors"
-            >
-              Policy &amp; Rules
-            </button>
-            <button
-              type="button"
-              onClick={() => onLaunchConsole('privacy')}
-              className="hover:text-[#1D4ED8] transition-colors"
-            >
-              Local CLI &amp; Privacy
-            </button>
-          </div>
+          <p className="text-[11px] text-slate-500 text-center sm:text-left border-t border-slate-100 pt-3 leading-relaxed">
+            <strong className="font-medium text-slate-700">Free Website Scan Terms &amp; Limits:</strong> Reads public HTTP headers, TLS certificate info, and public DNS (SPF, DMARC, CAA, common DKIM selectors) only — does not test logins, APIs, or running application logic. Target responses are not stored or logged on our server; rate limiting retains only a hashed IP for 5 minutes. Code &amp; GitHub audits execute locally in your browser (<code className="font-mono">connect-src &apos;self&apos;</code>).
+          </p>
         </div>
       </footer>
     </div>
