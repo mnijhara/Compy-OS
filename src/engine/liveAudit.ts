@@ -267,6 +267,79 @@ export async function runLiveWebsiteAudit(
   }
 }
 
+export type DetailedAuditPlan = 'one_time' | 'monitoring';
+
+export type DetailedAuditSubscribeResult =
+  | { ok: true; id: string; plan: DetailedAuditPlan; email: string; targetUrl: string; createdAt: string }
+  | { ok: false; error: string; unavailable?: boolean };
+
+export async function submitDetailedAuditSubscription(
+  input: {
+    email: string;
+    targetUrl: string;
+    plan: DetailedAuditPlan;
+    grade?: SecurityGrade;
+    score?: number;
+  },
+  fetchImpl: typeof fetch = fetch
+): Promise<DetailedAuditSubscribeResult> {
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Please enter a valid work email address.' };
+  }
+  try {
+    const res = await fetchImpl('/api/subscribe.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        targetUrl: input.targetUrl,
+        plan: input.plan,
+        grade: input.grade ?? '',
+        score: input.score ?? null,
+      }),
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(10000) : undefined,
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const json = JSON.parse(text) as unknown;
+      if (json && typeof json === 'object' && !Array.isArray(json)) {
+        parsed = json as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+    if (!parsed) {
+      return {
+        ok: false,
+        unavailable: true,
+        error: 'Subscription endpoint is unavailable on this host.',
+      };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof parsed.error === 'string' ? parsed.error : `Subscription failed (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      id: typeof parsed.id === 'string' ? parsed.id : 'sub_ok',
+      plan: parsed.plan === 'monitoring' ? 'monitoring' : 'one_time',
+      email: typeof parsed.email === 'string' ? parsed.email : email,
+      targetUrl: typeof parsed.targetUrl === 'string' ? parsed.targetUrl : input.targetUrl,
+      createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+    };
+  } catch {
+    return {
+      ok: false,
+      unavailable: true,
+      error: 'Could not reach the subscription endpoint.',
+    };
+  }
+}
+
 export function generateGitHubQuickCommand(slug: string): string {
   const safe = shellEscapeDoubleQuoted(slug);
   return `gh api repos/${safe} --jq '{full_name,private,archived,default_branch,license:.license.spdx_id,security_and_analysis}'`;

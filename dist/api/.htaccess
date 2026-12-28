@@ -1,0 +1,10 @@
+# Deny direct web access to any data, log, or hidden files inside /api/
+<FilesMatch "(^\.|\.(jsonl|json|log|txt|bak)$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

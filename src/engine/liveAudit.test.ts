@@ -265,3 +265,48 @@ test('buildExecutiveAuditSummary returns plain-English verdicts and top 3 priori
   });
   assert.equal(strong.verdictLabel, 'Strong Posture');
 });
+
+test('submitDetailedAuditSubscription validates email, handles success, server error, and offline fallback', async () => {
+  const { submitDetailedAuditSubscription } = await import('./liveAudit');
+  const invalid = await submitDetailedAuditSubscription({
+    email: 'not-an-email',
+    targetUrl: 'https://example.com',
+    plan: 'one_time',
+  });
+  assert.equal(invalid.ok, false);
+
+  const ok = await submitDetailedAuditSubscription(
+    { email: 'CISO@Company.com', targetUrl: 'https://example.com', plan: 'monitoring', grade: 'B', score: 80 },
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          id: 'sub_abc123',
+          plan: 'monitoring',
+          email: 'ciso@company.com',
+          targetUrl: 'https://example.com',
+          createdAt: '2026-12-28T05:15:00.000Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+  );
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.id, 'sub_abc123');
+    assert.equal(ok.plan, 'monitoring');
+  }
+
+  const rateLimited = await submitDetailedAuditSubscription(
+    { email: 'user@example.com', targetUrl: 'https://example.com', plan: 'one_time' },
+    async () => new Response(JSON.stringify({ error: 'Too many requests.' }), { status: 429 })
+  );
+  assert.equal(rateLimited.ok, false);
+  if (!rateLimited.ok) assert.ok(rateLimited.error.includes('Too many'));
+
+  const fallback = await submitDetailedAuditSubscription(
+    { email: 'user@example.com', targetUrl: 'https://example.com', plan: 'one_time' },
+    async () => new Response('<html>404</html>', { status: 404 })
+  );
+  assert.equal(fallback.ok, false);
+  if (!fallback.ok) assert.equal(fallback.unavailable, true);
+});

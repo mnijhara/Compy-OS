@@ -48,6 +48,7 @@ import {
 import type { AuditReport, FindingSeverity } from '../engine/types';
 import type { ExternalAuditState } from '../utils/storage';
 import { triggerLocalDownload } from '../utils/localFileReader';
+import { DetailedAuditCard } from './DetailedAuditCard';
 import { SeverityText } from './SeverityLabel';
 
 interface ExternalAuditViewProps {
@@ -359,6 +360,19 @@ export function ExternalAuditView({
             </ul>
           </div>
         )}
+
+        <div className="no-print px-4 sm:px-5 py-2.5 bg-[#F5F9FF] border-t border-[#DBEAFE] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-slate-600">
+            Want DNS, deep CSP, subdomains &amp; ongoing alerts?
+          </span>
+          <a
+            href="#detailed-audit-card"
+            className="inline-flex items-center gap-1 font-semibold text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap"
+          >
+            Get Detailed Audit
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        </div>
       </div>
     );
   }
@@ -785,6 +799,15 @@ export function ExternalAuditView({
 
             {renderFindingsList(webResult.findings, webResult.hostname)}
 
+            <DetailedAuditCard
+              targetUrl={webResult.targetUrl}
+              hostname={webResult.hostname}
+              grade={webResult.grade}
+              score={webResult.score}
+              findingCount={webResult.findings.length}
+              subjectLabel="website"
+            />
+
             {webResult.passedChecks.length > 0 && (
               <details className="bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
                 <summary className="px-4 py-2.5 font-semibold text-[#047857] cursor-pointer select-none flex items-center justify-between">
@@ -1056,6 +1079,15 @@ export function ExternalAuditView({
                 })}
 
                 {renderFindingsList(ghResult.findings, ghResult.repo)}
+
+                <DetailedAuditCard
+                  targetUrl={`https://github.com/${ghResult.repo}`}
+                  hostname={ghResult.repo}
+                  grade={ghResult.grade}
+                  score={ghResult.score}
+                  findingCount={ghResult.findings.length}
+                  subjectLabel="repository & CI"
+                />
 
                 {ghResult.passedChecks.length > 0 && (
                   <details className="bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
