@@ -36,21 +36,53 @@
   }
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body,
+  main {
+    background: #FFFFFF !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   aside,
   header,
   .no-print {
     display: none !important;
   }
-  body,
-  main {
-    background: #FFFFFF !important;
-    max-width: 100% !important;
-    padding: 0 !important;
-    margin: 0 !important;
+  .print-only {
+    display: block !important;
+  }
+  .min-h-screen,
+  .min-h-screen > div {
+    min-height: 0 !important;
+    display: block !important;
+  }
+  .print-flow {
+    overflow: visible !important;
   }
   section {
-    break-inside: avoid;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
     box-shadow: none !important;
+  }
+  .print-card,
+  details.print-expand {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    box-shadow: none !important;
+  }
+  details.print-expand > summary svg {
+    display: none !important;
   }
 }

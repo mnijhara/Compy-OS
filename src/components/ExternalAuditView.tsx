@@ -156,6 +156,38 @@ export function ExternalAuditView({
     void handleRunLiveWebAudit(autoRunUrl);
   }, [autoRunUrl, onConsumeAutoRun, handleRunLiveWebAudit]);
 
+  const expandPrintDetails = useCallback(() => {
+    document.querySelectorAll<HTMLDetailsElement>('details.print-expand').forEach((el) => {
+      if (!el.open) {
+        el.open = true;
+        el.dataset.printOpened = '1';
+      }
+    });
+  }, []);
+
+  const restorePrintDetails = useCallback(() => {
+    document
+      .querySelectorAll<HTMLDetailsElement>('details.print-expand[data-print-opened="1"]')
+      .forEach((el) => {
+        el.open = false;
+        delete el.dataset.printOpened;
+      });
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('beforeprint', expandPrintDetails);
+    window.addEventListener('afterprint', restorePrintDetails);
+    return () => {
+      window.removeEventListener('beforeprint', expandPrintDetails);
+      window.removeEventListener('afterprint', restorePrintDetails);
+    };
+  }, [expandPrintDetails, restorePrintDetails]);
+
+  function handlePrintReport() {
+    expandPrintDetails();
+    window.print();
+  }
+
   function copyWithFeedback(key: string, text: string) {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedKey(key);
@@ -296,7 +328,7 @@ export function ExternalAuditView({
     return (
       <div
         id={params.id}
-        className="scroll-mt-20 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+        className="print-card scroll-mt-20 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
       >
         {/* Result Header */}
         <div className="p-4 sm:p-5 flex items-start gap-3.5 sm:gap-4">
@@ -380,7 +412,7 @@ export function ExternalAuditView({
   function renderFindingsList(findings: ExternalFinding[], targetLabel: string) {
     if (findings.length === 0) {
       return (
-        <div className="p-5 bg-[#ECFDF5]/70 border border-[#A7F3D0] rounded-xl flex items-center gap-2.5 text-xs text-[#047857]">
+        <div className="print-card p-5 bg-[#ECFDF5]/70 border border-[#A7F3D0] rounded-xl flex items-center gap-2.5 text-xs text-[#047857]">
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>No security or hardening issues detected in this audit.</span>
         </div>
@@ -406,7 +438,8 @@ export function ExternalAuditView({
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <h3 className="text-xs font-semibold text-slate-800">
-            All Findings ({findings.length}) <span className="font-normal text-slate-500">· tap any item for fix</span>
+            All Findings ({findings.length}){' '}
+            <span className="no-print font-normal text-slate-500">· tap any item for fix</span>
           </h3>
         </div>
 
@@ -449,9 +482,9 @@ export function ExternalAuditView({
             No findings match your filter.
           </div>
         ) : (
-          <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
+          <div className="print-flow border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
             {filtered.map((f) => (
-              <details key={f.id} className="group text-xs">
+              <details key={f.id} className="print-expand group text-xs">
                 <summary className="px-3.5 py-3 flex items-center justify-between gap-2.5 cursor-pointer list-none hover:bg-slate-50/70 transition-colors">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -538,8 +571,31 @@ export function ExternalAuditView({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Dedicated Print Report Header (PDF / Print only) */}
+      <div className="print-only pb-3 mb-2 border-b-2 border-slate-900">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#1D4ED8]">
+              Comply OS · Security Posture Report
+            </p>
+            <h1 className="text-lg font-bold text-slate-900 leading-tight mt-0.5">
+              {mode === 'website'
+                ? `Live Website Audit — ${webResult.hostname}`
+                : `GitHub & CI Audit — ${ghResult?.repo ?? effectiveRepo}`}
+            </h1>
+            <p className="text-[11px] font-mono text-slate-600 mt-0.5 break-all">
+              {mode === 'website' ? webResult.targetUrl : `https://github.com/${ghResult?.repo ?? effectiveRepo}`}
+            </p>
+          </div>
+          <div className="text-right text-[10px] font-mono text-slate-500 shrink-0">
+            <div>complyos.online</div>
+            <div>{new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}</div>
+          </div>
+        </div>
+      </div>
+
       {/* Compact Header & Mode Switcher — keeps tool immediately above the fold */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold text-slate-900">
             {mode === 'website' ? 'Live Website Audit' : 'GitHub & CI Audit'}
@@ -552,7 +608,7 @@ export function ExternalAuditView({
         </div>
 
         <div
-          className="no-print inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg self-start sm:self-auto shrink-0"
+          className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg self-start sm:self-auto shrink-0"
           role="tablist"
           aria-label="External audit mode"
         >
@@ -590,7 +646,7 @@ export function ExternalAuditView({
       {mode === 'website' ? (
         <div className="space-y-4">
           {/* Primary Action Card: URL Input Right Above the Fold */}
-          <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <section className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -683,7 +739,7 @@ export function ExternalAuditView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={handlePrintReport}
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap"
                 >
                   <Printer className="h-3 w-3" aria-hidden="true" />
@@ -809,7 +865,7 @@ export function ExternalAuditView({
             />
 
             {webResult.passedChecks.length > 0 && (
-              <details className="bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
+              <details className="print-expand bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
                 <summary className="px-4 py-2.5 font-semibold text-[#047857] cursor-pointer select-none flex items-center justify-between">
                   <span>Passed Checks ({webResult.passedChecks.length}) — everything already working</span>
                   <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -826,7 +882,7 @@ export function ExternalAuditView({
             )}
 
             {/* Ready-to-Apply Server Hardening Snippets */}
-            <details className="bg-white border border-slate-200 rounded-xl overflow-hidden group">
+            <details className="no-print bg-white border border-slate-200 rounded-xl overflow-hidden group">
               <summary className="px-4 py-3 bg-slate-50 hover:bg-slate-100/70 text-xs font-semibold text-slate-900 cursor-pointer select-none flex items-center justify-between">
                 <span>Copy-Ready Server Fix Snippets (Nginx · Express · Vercel · .htaccess)</span>
                 <span className="text-[11px] font-normal text-[#1D4ED8]">Expand</span>
@@ -916,7 +972,7 @@ export function ExternalAuditView({
       ) : (
         <div className="space-y-4">
           {/* GitHub Repository Input & Actions */}
-          <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <section className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="flex-1 min-w-0">
                 <label htmlFor="gh-repo-slug" className="block text-xs font-medium text-slate-700 mb-1">
@@ -938,7 +994,7 @@ export function ExternalAuditView({
               <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={handlePrintReport}
                   className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md whitespace-nowrap"
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1037,7 +1093,7 @@ export function ExternalAuditView({
 
           {/* Auto-detected workspace workflows notice */}
           {workspaceWorkflows.workflowFiles.length > 0 && (
-            <section className="p-3.5 bg-[#EFF6FF]/70 border border-[#BFDBFE] rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+            <section className="no-print p-3.5 bg-[#EFF6FF]/70 border border-[#BFDBFE] rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="text-slate-700">
                 <strong className="font-semibold text-[#1E40AF]">
                   Found {workspaceWorkflows.workflowFiles.length} workflow(s)
@@ -1090,7 +1146,7 @@ export function ExternalAuditView({
                 />
 
                 {ghResult.passedChecks.length > 0 && (
-                  <details className="bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
+                  <details className="print-expand bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
                     <summary className="px-4 py-2.5 font-semibold text-[#047857] cursor-pointer select-none flex items-center justify-between">
                       <span>Passed Checks ({ghResult.passedChecks.length}) — already enforced</span>
                       <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1199,7 +1255,7 @@ export function ExternalAuditView({
       )}
 
       {/* Compact 3-Pillar Scorecard & Dossier — Moved BELOW the tool so the scanner sits above the fold */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="no-print bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-800">3-Pillar InfoSec Scorecard</span>
           <div className="no-print flex flex-wrap items-center gap-2">
