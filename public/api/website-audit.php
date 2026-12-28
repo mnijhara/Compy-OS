@@ -425,9 +425,63 @@ function extractRegistrableDomain(string $host): string {
 }
 
 /**
+ * Query public DNS records via authoritative DNS-over-HTTPS (Google primary, Cloudflare fallback)
+ * to avoid stale/dropped TXT or MX answers from shared-hosting local stub resolvers.
+ * @return array{ok:bool,values:string[],source:string}
+ */
+function queryDohTxtOrRecords(string $name, string $type, int $typeId): array {
+    $endpoints = [
+        ['source' => 'doh-google', 'url' => 'https://dns.google/resolve?name=' . rawurlencode($name) . '&type=' . rawurlencode($type)],
+        ['source' => 'doh-cloudflare', 'url' => 'https://cloudflare-dns.com/dns-query?name=' . rawurlencode($name) . '&type=' . rawurlencode($type)],
+    ];
+    foreach ($endpoints as $ep) {
+        $ch = curl_init($ep['url']);
+        if ($ch === false) continue;
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 3,
+            CURLOPT_HTTPHEADER => ['Accept: application/dns-json'],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if (!is_string($raw) || $code !== 200) continue;
+        $json = json_decode($raw, true);
+        if (!is_array($json) || !isset($json['Status'])) continue;
+        $values = [];
+        if (isset($json['Answer']) && is_array($json['Answer'])) {
+            foreach ($json['Answer'] as $ans) {
+                if (!is_array($ans) || (int) ($ans['type'] ?? 0) !== $typeId) continue;
+                $data = (string) ($ans['data'] ?? '');
+                if ($data === '') continue;
+                if ($type === 'TXT') {
+                    // Join split quoted TXT character-strings: "part1" "part2" -> part1part2
+                    if (preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"/', $data, $m) && count($m[1]) > 0) {
+                        $joined = '';
+                        foreach ($m[1] as $seg) {
+                            $joined .= stripcslashes($seg);
+                        }
+                        $values[] = trim($joined);
+                    } else {
+                        $values[] = trim($data, " \t\n\r\0\x0B\"");
+                    }
+                } else {
+                    $values[] = trim($data);
+                }
+            }
+        }
+        return ['ok' => true, 'values' => $values, 'source' => $ep['source']];
+    }
+    return ['ok' => false, 'values' => [], 'source' => 'none'];
+}
+
+/**
  * Passive public DNS inspection for email spoofing defense & certificate authority controls.
  * Queries public TXT/DMARC/MX/CAA/DKIM records only; zero target data stored or logged.
- * @return array{domain:string,spf:string[],dmarc:string[],caa:string[],dkimSelectorsFound:string[],mxCount:int}
+ * @return array{domain:string,spf:string[],dmarc:string[],caa:string[],dkimSelectorsFound:string[],mxCount:int,dnsSource:string}
  */
 function inspectEmailDns(string $host): array {
     $domain = extractRegistrableDomain($host);
@@ -436,33 +490,80 @@ function inspectEmailDns(string $host): array {
     $caa = [];
     $dkimFound = [];
     $mxCount = 0;
+    $sourceUsed = 'system';
 
-    $txtRecords = @dns_get_record($domain, DNS_TXT);
-    if (is_array($txtRecords)) {
-        foreach ($txtRecords as $rec) {
-            $txt = trim((string) ($rec['txt'] ?? ''));
+    // 1. TXT (SPF)
+    $txtRes = queryDohTxtOrRecords($domain, 'TXT', 16);
+    if ($txtRes['ok']) {
+        $sourceUsed = $txtRes['source'];
+        foreach ($txtRes['values'] as $txt) {
             if ($txt !== '' && stripos($txt, 'v=spf1') === 0) {
                 $spf[] = $txt;
             }
         }
-    }
-
-    $dmarcRecords = @dns_get_record('_dmarc.' . $domain, DNS_TXT);
-    if (is_array($dmarcRecords)) {
-        foreach ($dmarcRecords as $rec) {
-            $txt = trim((string) ($rec['txt'] ?? ''));
-            if ($txt !== '' && stripos($txt, 'v=DMARC1') === 0) {
-                $dmarc[] = $txt;
+    } else {
+        $txtRecords = @dns_get_record($domain, DNS_TXT);
+        if (is_array($txtRecords)) {
+            foreach ($txtRecords as $rec) {
+                $txt = '';
+                if (isset($rec['entries']) && is_array($rec['entries'])) {
+                    $txt = trim(implode('', $rec['entries']));
+                } elseif (isset($rec['txt'])) {
+                    $txt = trim((string) $rec['txt']);
+                }
+                if ($txt !== '' && stripos($txt, 'v=spf1') === 0) {
+                    $spf[] = $txt;
+                }
             }
         }
     }
 
-    $mxRecords = @dns_get_record($domain, DNS_MX);
-    if (is_array($mxRecords)) {
-        $mxCount = count($mxRecords);
+    // 2. _dmarc TXT
+    $dmRes = queryDohTxtOrRecords('_dmarc.' . $domain, 'TXT', 16);
+    if ($dmRes['ok']) {
+        foreach ($dmRes['values'] as $txt) {
+            if ($txt !== '' && stripos($txt, 'v=DMARC1') === 0) {
+                $dmarc[] = $txt;
+            }
+        }
+    } else {
+        $dmarcRecords = @dns_get_record('_dmarc.' . $domain, DNS_TXT);
+        if (is_array($dmarcRecords)) {
+            foreach ($dmarcRecords as $rec) {
+                $txt = '';
+                if (isset($rec['entries']) && is_array($rec['entries'])) {
+                    $txt = trim(implode('', $rec['entries']));
+                } elseif (isset($rec['txt'])) {
+                    $txt = trim((string) $rec['txt']);
+                }
+                if ($txt !== '' && stripos($txt, 'v=DMARC1') === 0) {
+                    $dmarc[] = $txt;
+                }
+            }
+        }
     }
 
-    if (defined('DNS_CAA')) {
+    // 3. MX count (note RFC 7505 null MX "0 ." counts as NO mail!)
+    $mxRes = queryDohTxtOrRecords($domain, 'MX', 15);
+    if ($mxRes['ok']) {
+        $realMx = array_filter($mxRes['values'], static fn(string $v): bool => !preg_match('/^\d+\s+\.?$/', trim($v)));
+        $mxCount = count($realMx);
+    } else {
+        $mxRecords = @dns_get_record($domain, DNS_MX);
+        if (is_array($mxRecords)) {
+            $realMx = array_filter($mxRecords, static function ($r): bool {
+                $t = trim((string) ($r['target'] ?? ''));
+                return $t !== '' && $t !== '.';
+            });
+            $mxCount = count($realMx);
+        }
+    }
+
+    // 4. CAA records
+    $caaRes = queryDohTxtOrRecords($domain, 'CAA', 257);
+    if ($caaRes['ok']) {
+        $caa = $caaRes['values'];
+    } elseif (defined('DNS_CAA')) {
         $caaRecords = @dns_get_record($domain, DNS_CAA);
         if (is_array($caaRecords)) {
             foreach ($caaRecords as $rec) {
@@ -475,19 +576,26 @@ function inspectEmailDns(string $host): array {
         }
     }
 
-    // Check common DKIM selectors (best-effort hint; orgs may also use custom selectors)
+    // 5. Common DKIM selectors (best-effort hint; orgs may also use custom selectors)
     $selectors = ['default', 'google', 'selector1', 'selector2', 'k1', 's1', 's2', 'zoho'];
     $deadline = microtime(true) + 2.5;
     foreach ($selectors as $sel) {
         if (microtime(true) > $deadline) break;
-        $dkimRecords = @dns_get_record($sel . '._domainkey.' . $domain, DNS_TXT);
-        if (is_array($dkimRecords)) {
-            foreach ($dkimRecords as $rec) {
-                $txt = trim((string) ($rec['txt'] ?? ''));
-                if ($txt !== '' && (stripos($txt, 'v=DKIM1') !== false || stripos($txt, 'p=') !== false)) {
-                    $dkimFound[] = $sel;
-                    break;
+        $dkimName = $sel . '._domainkey.' . $domain;
+        $dkimRes = queryDohTxtOrRecords($dkimName, 'TXT', 16);
+        $records = $dkimRes['ok'] ? $dkimRes['values'] : [];
+        if (!$dkimRes['ok']) {
+            $sys = @dns_get_record($dkimName, DNS_TXT);
+            if (is_array($sys)) {
+                foreach ($sys as $rec) {
+                    $records[] = trim((string) ($rec['txt'] ?? ''));
                 }
+            }
+        }
+        foreach ($records as $txt) {
+            if ($txt !== '' && (stripos($txt, 'v=DKIM1') !== false || stripos($txt, 'p=') !== false)) {
+                $dkimFound[] = $sel;
+                break;
             }
         }
     }
@@ -499,6 +607,7 @@ function inspectEmailDns(string $host): array {
         'caa' => array_values(array_unique($caa)),
         'dkimSelectorsFound' => array_values(array_unique($dkimFound)),
         'mxCount' => $mxCount,
+        'dnsSource' => $sourceUsed,
     ];
 }
 

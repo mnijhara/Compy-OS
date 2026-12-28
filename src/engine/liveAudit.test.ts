@@ -339,7 +339,8 @@ test('grades Email DNS (SPF, DMARC, DKIM, CAA), exports DPDP Rule 6 mappings, po
   assert.equal(codes.has('DNS-CAA-001'), true);
 
   const jsonExport = JSON.parse(exportWebsiteAuditJson(missingDns));
-  assert.equal(jsonExport.schemaVersion, '1.12.0');
+  assert.equal(jsonExport.schemaVersion, '1.13.1');
+  assert.equal(jsonExport.scoringVersion, 'web-2026.12.2');
   assert.ok(jsonExport.scope.includes('email DNS'));
   const spfJson = jsonExport.findings.find((f: { code?: string }) => f.code === 'DNS-SPF-001');
   assert.ok(spfJson?.frameworks?.dpdpRule6.includes('Rule 6'));
@@ -380,4 +381,87 @@ test('grades Email DNS (SPF, DMARC, DKIM, CAA), exports DPDP Rule 6 mappings, po
   });
   assert.ok(dossier.includes('Not scanned yet (sample demo hidden)'));
   assert.ok(!dossier.includes('Payments Web Portal'));
+});
+
+test('flags duplicate SPF/DMARC as invalid PermError everywhere, gives sends-no-mail advice for MX=0, stamps scoringVersion/sub-scores, and builds trustee Group Summary', async () => {
+  const {
+    WEB_SCORING_VERSION,
+    auditWebsiteSnapshot,
+    buildPortfolioGroupSummary,
+    classifyDmarcStatus,
+    classifySpfStatus,
+    exportPortfolioCsv,
+    exportPortfolioMarkdown,
+  } = await import('./liveAudit');
+
+  const dupSpf = auditWebsiteSnapshot({
+    targetUrl: 'https://mkesimsr.ac.in',
+    rawHeaders: 'HTTP/2 200 OK\nStrict-Transport-Security: max-age=31536000; includeSubDomains',
+    dns: {
+      domain: 'mkesimsr.ac.in',
+      spf: [
+        'v=spf1 include:_spf.google.com ~all',
+        'v=spf1 include:email-messaging.com -all',
+      ],
+      dmarc: [],
+      caa: [],
+      dkimSelectorsFound: [],
+      mxCount: 5,
+    },
+  });
+  assert.equal(dupSpf.scoringVersion, WEB_SCORING_VERSION);
+  assert.equal(classifySpfStatus(dupSpf.dns).state, 'duplicate');
+  assert.equal(classifySpfStatus(dupSpf.dns).label, 'Duplicate (2 records)');
+  assert.ok(dupSpf.findings.some((f) => f.id === 'dns-spf-multiple' && f.severity === 'high'));
+  assert.ok(dupSpf.webOnlyScore > dupSpf.score, 'Headers/TLS sub-score must stay isolated from DNS deductions');
+
+  const noMail = auditWebsiteSnapshot({
+    targetUrl: 'https://mkeses.ac.in',
+    rawHeaders: 'HTTP/2 200 OK\nStrict-Transport-Security: max-age=31536000; includeSubDomains',
+    dns: {
+      domain: 'mkeses.ac.in',
+      spf: [],
+      dmarc: [],
+      caa: [],
+      dkimSelectorsFound: [],
+      mxCount: 0,
+    },
+  });
+  const noMailSpf = noMail.findings.find((f) => f.id === 'dns-spf-missing');
+  const noMailDmarc = noMail.findings.find((f) => f.id === 'dns-dmarc-missing');
+  assert.ok(noMailSpf?.fixCommand?.includes('v=spf1 -all'));
+  assert.ok(noMailSpf?.title.includes('sends no mail'));
+  assert.ok(noMailDmarc?.fixCommand?.includes('p=reject'));
+  assert.equal(noMail.findings.find((f) => f.id === 'dns-dkim-not-found'), undefined);
+
+  const dupDmarcDns = {
+    domain: 'dup.example.in',
+    spf: ['v=spf1 -all'],
+    dmarc: ['v=DMARC1; p=none', 'v=DMARC1; p=reject'],
+    caa: [],
+    dkimSelectorsFound: [],
+    mxCount: 0,
+  };
+  assert.equal(classifyDmarcStatus(dupDmarcDns).state, 'duplicate');
+
+  const entries = [
+    { url: dupSpf.targetUrl, hostname: dupSpf.hostname, status: 'ok' as const, checkedAt: '2026-12-28T10:00:00Z', result: dupSpf },
+    { url: noMail.targetUrl, hostname: noMail.hostname, status: 'ok' as const, checkedAt: '2026-12-28T10:00:00Z', result: noMail },
+  ];
+  const gs = buildPortfolioGroupSummary(entries);
+  assert.equal(gs.spfDuplicateCount, 1);
+  assert.equal(gs.spfMissingCount, 1);
+  assert.equal(gs.dmarcMissingCount, 2);
+  assert.ok(gs.headline.includes('All 2 scanned sites lack an enforced DMARC policy'));
+  assert.ok(gs.takeaways.some((t) => t.includes('mkesimsr.ac.in') && t.includes('duplicate SPF')));
+  assert.ok(gs.takeaways.some((t) => t.includes('mkeses.ac.in') && t.includes('v=spf1 -all')));
+
+  const csv = exportPortfolioCsv(entries);
+  assert.ok(csv.includes('Duplicate (2 records)'));
+  assert.ok(csv.includes('Scoring_Version'));
+  assert.ok(csv.includes('Web_Only_Score'));
+  const md = exportPortfolioMarkdown(entries);
+  assert.ok(md.includes('## Group Summary'));
+  assert.ok(md.includes('Duplicate (2 records)'));
+  assert.ok(!md.includes('| OK |'));
 });

@@ -9,6 +9,8 @@ import type { FindingSeverity, LocalFile } from './types';
 
 export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
 
+export const WEB_SCORING_VERSION = 'web-2026.12.2';
+
 export interface EmailDnsInfo {
   domain: string;
   spf: string[];
@@ -16,6 +18,68 @@ export interface EmailDnsInfo {
   caa: string[];
   dkimSelectorsFound: string[];
   mxCount: number;
+  dnsSource?: string;
+}
+
+export interface DnsCheckStatus {
+  state: 'na' | 'missing' | 'duplicate' | 'permissive' | 'neutral' | 'monitor' | 'ok' | 'enforced';
+  label: string;
+  tone: 'ok' | 'warn' | 'bad' | 'muted';
+  isIssue: boolean;
+}
+
+export function classifySpfStatus(dns?: EmailDnsInfo | null): DnsCheckStatus {
+  if (!dns) return { state: 'na', label: '—', tone: 'muted', isIssue: false };
+  const noMail = dns.mxCount === 0;
+  if (dns.spf.length === 0) {
+    return {
+      state: 'missing',
+      label: noMail ? 'Missing (no mail)' : 'Missing',
+      tone: noMail ? 'warn' : 'bad',
+      isIssue: true,
+    };
+  }
+  if (dns.spf.length > 1) {
+    return {
+      state: 'duplicate',
+      label: `Duplicate (${dns.spf.length} records)`,
+      tone: 'bad',
+      isIssue: true,
+    };
+  }
+  const val = dns.spf[0];
+  if (/\+all\b/i.test(val)) {
+    return { state: 'permissive', label: 'Weak (+all)', tone: 'bad', isIssue: true };
+  }
+  if (/\?all\b/i.test(val)) {
+    return { state: 'neutral', label: 'Weak (?all)', tone: 'warn', isIssue: true };
+  }
+  return {
+    state: 'ok',
+    label: noMail && /-all\b/i.test(val) ? 'OK (no mail)' : 'OK',
+    tone: 'ok',
+    isIssue: false,
+  };
+}
+
+export function classifyDmarcStatus(dns?: EmailDnsInfo | null): DnsCheckStatus {
+  if (!dns) return { state: 'na', label: '—', tone: 'muted', isIssue: false };
+  if (dns.dmarc.length === 0) {
+    return { state: 'missing', label: 'Missing', tone: 'bad', isIssue: true };
+  }
+  if (dns.dmarc.length > 1) {
+    return {
+      state: 'duplicate',
+      label: `Duplicate (${dns.dmarc.length} records)`,
+      tone: 'bad',
+      isIssue: true,
+    };
+  }
+  const val = dns.dmarc[0];
+  if (/\bp\s*=\s*none\b/i.test(val)) {
+    return { state: 'monitor', label: 'p=none', tone: 'warn', isIssue: true };
+  }
+  return { state: 'enforced', label: 'Enforced', tone: 'ok', isIssue: false };
 }
 
 export interface ExternalFinding {
@@ -34,8 +98,12 @@ export interface WebsiteAuditResult {
   targetUrl: string;
   hostname: string;
   isHttps: boolean;
+  scoringVersion: string;
   score: number;
   grade: SecurityGrade;
+  webOnlyScore: number;
+  webOnlyGrade: SecurityGrade;
+  dnsScore: number | null;
   statusChain: string[];
   finalHeaders: string;
   tlsProtocol?: string;
@@ -248,6 +316,7 @@ function parseEmailDnsPayload(raw: unknown): EmailDnsInfo | null {
     caa: toStrArray(obj.caa),
     dkimSelectorsFound: toStrArray(obj.dkimSelectorsFound),
     mxCount: typeof obj.mxCount === 'number' && Number.isFinite(obj.mxCount) ? obj.mxCount : 0,
+    ...(typeof obj.dnsSource === 'string' && obj.dnsSource.trim() ? { dnsSource: obj.dnsSource.trim() } : {}),
   };
 }
 
@@ -712,33 +781,44 @@ export function auditWebsiteSnapshot(input: {
   // Email Domain Security & CAA DNS checks (free scan)
   if (effectiveDns) {
     const dnsDomain = effectiveDns.domain;
+    const noMail = effectiveDns.mxCount === 0;
     // 1. SPF
     if (effectiveDns.spf.length === 0) {
       findings.push({
         id: 'dns-spf-missing',
         code: 'DNS-SPF-001',
         source: 'dns',
-        severity: effectiveDns.mxCount > 0 ? 'high' : 'medium',
-        title: `Missing SPF email authentication record (${dnsDomain})`,
-        observed: `No v=spf1 TXT record found on ${dnsDomain}`,
-        impact: 'Anyone can spoof emails pretending to come from your domain, exposing staff, students, and customers to phishing.',
-        remediation: `Publish a TXT record on ${dnsDomain} authorizing only your mail providers (e.g., Google Workspace, Microsoft 365, or Zoho) and ending with -all or ~all.`,
-        fixCommand: `${dnsDomain}. TXT "v=spf1 include:_spf.google.com ~all"`,
+        severity: noMail ? 'medium' : 'high',
+        title: noMail
+          ? `No mail server (MX) & missing "sends no mail" SPF record (${dnsDomain})`
+          : `Missing SPF email authentication record (${dnsDomain})`,
+        observed: noMail
+          ? `No MX record and no v=spf1 TXT record found on ${dnsDomain}`
+          : `No v=spf1 TXT record found on ${dnsDomain}`,
+        impact: noMail
+          ? 'Even without mail servers, attackers can impersonate this domain in phishing emails unless you explicitly declare that it sends no mail.'
+          : 'Anyone can spoof emails pretending to come from your domain, exposing staff, students, and customers to phishing.',
+        remediation: noMail
+          ? `If ${dnsDomain} sends no email, publish a null-sender SPF record ("v=spf1 -all") to reject spoofed mail. If you send mail via an external service without MX, authorize only that provider instead.`
+          : `Publish a TXT record on ${dnsDomain} authorizing only your mail providers (e.g., Google Workspace, Microsoft 365, or Zoho) and ending with -all or ~all.`,
+        fixCommand: noMail
+          ? `${dnsDomain}. TXT "v=spf1 -all"`
+          : `${dnsDomain}. TXT "v=spf1 include:_spf.google.com ~all"`,
+      });
+    } else if (effectiveDns.spf.length > 1) {
+      findings.push({
+        id: 'dns-spf-multiple',
+        code: 'DNS-SPF-002',
+        source: 'dns',
+        severity: 'high',
+        title: `Multiple SPF TXT records found (${dnsDomain}) — invalid PermError`,
+        observed: `${effectiveDns.spf.length} records: ${effectiveDns.spf.join(' | ')}`,
+        impact: 'RFC 7208 treats multiple SPF records as a permanent error (PermError). Mail servers cannot evaluate either record and may reject or spam-folder legitimate email.',
+        remediation: `Merge all authorized mechanisms into ONE single v=spf1 TXT record on ${dnsDomain} and delete the duplicate record(s).`,
       });
     } else {
       const spfVal = effectiveDns.spf[0];
-      if (effectiveDns.spf.length > 1) {
-        findings.push({
-          id: 'dns-spf-multiple',
-          code: 'DNS-SPF-002',
-          source: 'dns',
-          severity: 'medium',
-          title: `Multiple SPF TXT records found (${dnsDomain})`,
-          observed: `${effectiveDns.spf.length} v=spf1 records present`,
-          impact: 'RFC 7208 treats multiple SPF records as a PermError, causing receiving mail servers to fail SPF validation.',
-          remediation: 'Combine all include: mechanisms into a single v=spf1 TXT record.',
-        });
-      } else if (/\+all\b/i.test(spfVal)) {
+      if (/\+all\b/i.test(spfVal)) {
         findings.push({
           id: 'dns-spf-permissive',
           code: 'DNS-SPF-002',
@@ -762,7 +842,11 @@ export function auditWebsiteSnapshot(input: {
           remediation: 'Tighten ?all to ~all or -all once all legitimate sending services are listed.',
         });
       } else {
-        passedChecks.push(`SPF record configured on ${dnsDomain} (${spfVal.slice(0, 90)})`);
+        passedChecks.push(
+          noMail && /-all\b/i.test(spfVal)
+            ? `Null-sender SPF ("sends no mail") configured on ${dnsDomain} (${spfVal.slice(0, 90)})`
+            : `SPF record configured on ${dnsDomain} (${spfVal.slice(0, 90)})`
+        );
       }
     }
 
@@ -772,12 +856,33 @@ export function auditWebsiteSnapshot(input: {
         id: 'dns-dmarc-missing',
         code: 'DNS-DMARC-001',
         source: 'dns',
-        severity: effectiveDns.mxCount > 0 ? 'high' : 'medium',
-        title: `Missing DMARC record (_dmarc.${dnsDomain})`,
-        observed: `No v=DMARC1 TXT record found at _dmarc.${dnsDomain}`,
-        impact: 'Without DMARC, mail receivers have no instruction to quarantine or reject spoofed emails claiming to be from your domain.',
-        remediation: `Start with a monitoring DMARC TXT record at _dmarc.${dnsDomain} (p=none with rua=), then move to p=quarantine and p=reject.`,
-        fixCommand: `_dmarc.${dnsDomain}. TXT "v=DMARC1; p=quarantine; rua=mailto:dmarc@${dnsDomain}; pct=100"`,
+        severity: noMail ? 'medium' : 'high',
+        title: noMail
+          ? `No mail server (MX) & missing DMARC reject record (_dmarc.${dnsDomain})`
+          : `Missing DMARC record (_dmarc.${dnsDomain})`,
+        observed: noMail
+          ? `No MX record and no v=DMARC1 TXT record at _dmarc.${dnsDomain}`
+          : `No v=DMARC1 TXT record found at _dmarc.${dnsDomain}`,
+        impact: noMail
+          ? 'Attackers can still spoof this unused mail domain unless DMARC explicitly tells receivers to reject forged mail.'
+          : 'Without DMARC, mail receivers have no instruction to quarantine or reject spoofed emails claiming to be from your domain.',
+        remediation: noMail
+          ? `Because ${dnsDomain} has no MX record, publish a strict reject DMARC record if it sends no email.`
+          : `Start with a monitoring DMARC TXT record at _dmarc.${dnsDomain} (p=none with rua=), then move to p=quarantine and p=reject.`,
+        fixCommand: noMail
+          ? `_dmarc.${dnsDomain}. TXT "v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s"`
+          : `_dmarc.${dnsDomain}. TXT "v=DMARC1; p=quarantine; rua=mailto:dmarc@${dnsDomain}; pct=100"`,
+      });
+    } else if (effectiveDns.dmarc.length > 1) {
+      findings.push({
+        id: 'dns-dmarc-multiple',
+        code: 'DNS-DMARC-002',
+        source: 'dns',
+        severity: 'high',
+        title: `Multiple DMARC records found (_dmarc.${dnsDomain}) — invalid`,
+        observed: `${effectiveDns.dmarc.length} records: ${effectiveDns.dmarc.join(' | ')}`,
+        impact: 'RFC 7489 permits only one DMARC record per domain; multiple records cause receivers to ignore DMARC policy entirely.',
+        remediation: `Delete the duplicate TXT record(s) at _dmarc.${dnsDomain} so only one v=DMARC1 record remains.`,
       });
     } else {
       const dmarcVal = effectiveDns.dmarc[0];
@@ -800,10 +905,10 @@ export function auditWebsiteSnapshot(input: {
       }
     }
 
-    // 3. Common DKIM selector check (best-effort; custom selectors may exist)
+    // 3. Common DKIM selector check (only when domain has mail servers)
     if (effectiveDns.dkimSelectorsFound.length > 0) {
       passedChecks.push(`DKIM selector(s) detected on ${dnsDomain}: ${effectiveDns.dkimSelectorsFound.join(', ')}`);
-    } else if (effectiveDns.mxCount > 0) {
+    } else if (!noMail) {
       findings.push({
         id: 'dns-dkim-not-found',
         code: 'DNS-DKIM-001',
@@ -869,13 +974,32 @@ export function auditWebsiteSnapshot(input: {
     });
   }
 
+  const webOnlyDeduction = findings
+    .filter((f) => f.source !== 'dns')
+    .reduce((sum, f) => sum + SEVERITY_DEDUCTION[f.severity], 0);
+  const webOnlyScore = Math.max(0, 100 - webOnlyDeduction);
+  const webOnlyGrade = scoreToGrade(webOnlyScore);
+  const dnsScore = effectiveDns
+    ? Math.max(
+        0,
+        100 -
+          findings
+            .filter((f) => f.source === 'dns')
+            .reduce((sum, f) => sum + SEVERITY_DEDUCTION[f.severity], 0)
+      )
+    : null;
+
   const { bySeverity, score, grade } = summarizeFindings(findings);
   return {
     targetUrl: url,
     hostname,
     isHttps,
+    scoringVersion: WEB_SCORING_VERSION,
     score,
     grade,
+    webOnlyScore,
+    webOnlyGrade,
+    dnsScore,
     statusChain,
     finalHeaders: finalHeaderBlock.trim(),
     tlsProtocol: effectiveTlsProtocol || undefined,
@@ -1433,20 +1557,141 @@ function csvCell(value: string | number | null | undefined): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
+export interface PortfolioGroupSummary {
+  totalSites: number;
+  scannedSites: number;
+  avgScore: number;
+  avgWebOnlyScore: number;
+  spfIssueCount: number;
+  spfMissingCount: number;
+  spfDuplicateCount: number;
+  spfWeakCount: number;
+  dmarcIssueCount: number;
+  dmarcMissingCount: number;
+  dmarcMonitorCount: number;
+  dmarcDuplicateCount: number;
+  noMailSites: string[];
+  headline: string;
+  takeaways: string[];
+}
+
+export function buildPortfolioGroupSummary(entries: PortfolioSiteEntry[]): PortfolioGroupSummary {
+  const okEntries = entries.filter((e) => e.status === 'ok' && e.result);
+  const n = okEntries.length;
+  const avgScore = n > 0 ? Math.round(okEntries.reduce((s, e) => s + (e.result?.score ?? 0), 0) / n) : 0;
+  const avgWebOnlyScore = n > 0 ? Math.round(okEntries.reduce((s, e) => s + (e.result?.webOnlyScore ?? 0), 0) / n) : 0;
+
+  const spfMissing: string[] = [];
+  const spfDuplicate: string[] = [];
+  const spfWeak: string[] = [];
+  const dmarcMissing: string[] = [];
+  const dmarcMonitor: string[] = [];
+  const dmarcDuplicate: string[] = [];
+  const noMailSites: string[] = [];
+  let missingHsts = 0;
+  let missingCsp = 0;
+  let soonestTls: { host: string; days: number } | null = null;
+
+  for (const e of okEntries) {
+    const r = e.result!;
+    const spf = classifySpfStatus(r.dns);
+    const dmarc = classifyDmarcStatus(r.dns);
+    if (r.dns && r.dns.mxCount === 0) noMailSites.push(r.hostname);
+    if (spf.state === 'missing') spfMissing.push(r.hostname);
+    if (spf.state === 'duplicate') spfDuplicate.push(r.hostname);
+    if (spf.state === 'permissive' || spf.state === 'neutral') spfWeak.push(r.hostname);
+    if (dmarc.state === 'missing') dmarcMissing.push(r.hostname);
+    if (dmarc.state === 'monitor') dmarcMonitor.push(r.hostname);
+    if (dmarc.state === 'duplicate') dmarcDuplicate.push(r.hostname);
+    if (r.findings.some((f) => f.id === 'hdr-hsts-missing')) missingHsts++;
+    if (r.findings.some((f) => f.id === 'hdr-csp-missing')) missingCsp++;
+    if (typeof r.tlsDaysRemaining === 'number' && Number.isFinite(r.tlsDaysRemaining)) {
+      if (!soonestTls || r.tlsDaysRemaining < soonestTls.days) {
+        soonestTls = { host: r.hostname, days: r.tlsDaysRemaining };
+      }
+    }
+  }
+
+  const spfIssueCount = spfMissing.length + spfDuplicate.length + spfWeak.length;
+  const dmarcIssueCount = dmarcMissing.length + dmarcMonitor.length + dmarcDuplicate.length;
+  const takeaways: string[] = [];
+
+  if (dmarcMissing.length > 0) {
+    const prefix = dmarcMissing.length === n && n > 1 ? `All ${n} of ${n} sites` : `${dmarcMissing.length} of ${n} site(s)`;
+    takeaways.push(`${prefix} have no DMARC record (${dmarcMissing.slice(0, 4).join(', ')}${dmarcMissing.length > 4 ? '…' : ''}) — publish DMARC first to stop email spoofing.`);
+  }
+  if (dmarcDuplicate.length > 0) {
+    takeaways.push(`${dmarcDuplicate.length} site(s) have duplicate DMARC records (${dmarcDuplicate.join(', ')}) — invalid per RFC 7489; keep only one.`);
+  }
+  if (spfDuplicate.length > 0) {
+    takeaways.push(`${spfDuplicate.length} site(s) have duplicate SPF records (${spfDuplicate.join(', ')}) — mail servers treat this as a PermError; merge into one record.`);
+  }
+  if (spfMissing.length > 0) {
+    takeaways.push(`${spfMissing.length} of ${n} site(s) lack an SPF record (${spfMissing.slice(0, 4).join(', ')}${spfMissing.length > 4 ? '…' : ''}).`);
+  }
+  if (noMailSites.length > 0) {
+    takeaways.push(`${noMailSites.length} site(s) have no mail server (MX) record (${noMailSites.join(', ')}) — if they send no email, publish "v=spf1 -all" and DMARC "p=reject" instead of mail-provider rules.`);
+  }
+  if (dmarcMonitor.length > 0) {
+    takeaways.push(`${dmarcMonitor.length} site(s) keep DMARC in monitor-only mode (p=none) — plan rollout to p=quarantine / p=reject.`);
+  }
+  if (missingHsts > 0 || missingCsp > 0) {
+    takeaways.push(`Browser hardening gaps: ${missingHsts} site(s) lack HSTS and ${missingCsp} lack Content-Security-Policy.`);
+  }
+  if (soonestTls && soonestTls.days < 30) {
+    takeaways.push(`Soonest TLS certificate expiry: ${soonestTls.days} day(s) on ${soonestTls.host}.`);
+  }
+
+  let headline = 'Run a scan across your organisation websites to generate a group summary.';
+  if (n > 0) {
+    if (dmarcIssueCount === n && n > 1) {
+      headline = `All ${n} scanned sites lack an enforced DMARC policy — fix email authentication first across the group.`;
+    } else if (spfDuplicate.length > 0) {
+      headline = `Priority fix: ${spfDuplicate.length} site(s) have invalid duplicate SPF records (${spfDuplicate.join(', ')}), and ${dmarcIssueCount} of ${n} lack enforced DMARC.`;
+    } else if (dmarcIssueCount > 0 || spfIssueCount > 0) {
+      headline = `${dmarcIssueCount} of ${n} site(s) have DMARC issues and ${spfIssueCount} of ${n} have SPF issues — address those before minor header tweaks.`;
+    } else {
+      headline = `All ${n} scanned site(s) pass baseline SPF and DMARC checks — focus next on browser headers and TLS renewal hygiene.`;
+    }
+  }
+
+  return {
+    totalSites: entries.length,
+    scannedSites: n,
+    avgScore,
+    avgWebOnlyScore,
+    spfIssueCount,
+    spfMissingCount: spfMissing.length,
+    spfDuplicateCount: spfDuplicate.length,
+    spfWeakCount: spfWeak.length,
+    dmarcIssueCount,
+    dmarcMissingCount: dmarcMissing.length,
+    dmarcMonitorCount: dmarcMonitor.length,
+    dmarcDuplicateCount: dmarcDuplicate.length,
+    noMailSites,
+    headline,
+    takeaways,
+  };
+}
+
 export function exportPortfolioCsv(entries: PortfolioSiteEntry[]): string {
   const header = [
     'URL',
     'Hostname',
     'Status',
-    'Grade',
-    'Score',
+    'Scoring_Version',
+    'Combined_Grade',
+    'Combined_Score',
+    'Web_Only_Score',
+    'DNS_Score',
     'Critical',
     'High',
     'Medium',
     'Low',
-    'SPF',
-    'DMARC',
-    'CAA',
+    'MX_Count',
+    'SPF_Status',
+    'DMARC_Status',
+    'CAA_Status',
     'TLS_Days_Remaining',
     'Checked_At',
     'Rule_Codes',
@@ -1460,7 +1705,11 @@ export function exportPortfolioCsv(entries: PortfolioSiteEntry[]): string {
         csvCell(e.url),
         csvCell(e.hostname),
         csvCell('error'),
+        csvCell(WEB_SCORING_VERSION),
         csvCell('—'),
+        csvCell(''),
+        csvCell(''),
+        csvCell(''),
         csvCell(''),
         csvCell(''),
         csvCell(''),
@@ -1477,8 +1726,8 @@ export function exportPortfolioCsv(entries: PortfolioSiteEntry[]): string {
       ].join(',');
     }
     const r = e.result;
-    const spfState = !r.dns ? 'n/a' : r.dns.spf.length === 0 ? 'Missing' : /\+all\b/i.test(r.dns.spf[0]) ? 'Weak (+all)' : 'Present';
-    const dmarcState = !r.dns ? 'n/a' : r.dns.dmarc.length === 0 ? 'Missing' : /\bp\s*=\s*none\b/i.test(r.dns.dmarc[0]) ? 'Monitor (p=none)' : 'Enforced';
+    const spfState = classifySpfStatus(r.dns).label;
+    const dmarcState = classifyDmarcStatus(r.dns).label;
     const caaState = !r.dns ? 'n/a' : r.dns.caa.length > 0 ? 'Present' : 'Missing';
     const codes = Array.from(new Set(r.findings.map((f) => f.code).filter(Boolean))).join('; ');
     const dpdp = Array.from(new Set(r.findings.map((f) => mapRuleCodeToFrameworks(f.code).dpdpRule6))).join('; ');
@@ -1486,12 +1735,16 @@ export function exportPortfolioCsv(entries: PortfolioSiteEntry[]): string {
       csvCell(r.targetUrl),
       csvCell(r.hostname),
       csvCell('ok'),
+      csvCell(r.scoringVersion),
       csvCell(r.grade),
       csvCell(r.score),
+      csvCell(r.webOnlyScore),
+      csvCell(r.dnsScore ?? ''),
       csvCell(r.bySeverity.critical),
       csvCell(r.bySeverity.high),
       csvCell(r.bySeverity.medium),
       csvCell(r.bySeverity.low),
+      csvCell(r.dns?.mxCount ?? ''),
       csvCell(spfState),
       csvCell(dmarcState),
       csvCell(caaState),
@@ -1507,29 +1760,39 @@ export function exportPortfolioCsv(entries: PortfolioSiteEntry[]): string {
 }
 
 export function exportPortfolioMarkdown(entries: PortfolioSiteEntry[]): string {
-  const okEntries = entries.filter((e) => e.status === 'ok' && e.result);
-  const avgScore = okEntries.length > 0
-    ? Math.round(okEntries.reduce((sum, e) => sum + (e.result?.score ?? 0), 0) / okEntries.length)
-    : 0;
+  const gs = buildPortfolioGroupSummary(entries);
   const lines = [
     '# Comply OS — Organisation Multi-Site Security Report',
     '',
     `- **Generated:** ${new Date().toISOString()}`,
-    `- **Sites Scanned:** ${okEntries.length}/${entries.length}`,
-    `- **Average Score:** ${okEntries.length > 0 ? `${scoreToGrade(avgScore)} (${avgScore}/100)` : '—'}`,
+    `- **Scoring Version:** \`${WEB_SCORING_VERSION}\` (Headers + TLS + Email DNS)`,
+    `- **Sites Scanned:** ${gs.scannedSites} of ${gs.totalSites}`,
+    `- **Average Combined Score:** ${gs.scannedSites > 0 ? `${scoreToGrade(gs.avgScore)} (${gs.avgScore}/100)` : '—'}`,
+    `- **Average Web Headers & TLS Score:** ${gs.scannedSites > 0 ? `${scoreToGrade(gs.avgWebOnlyScore)} (${gs.avgWebOnlyScore}/100)` : '—'}`,
+    `- **SPF Issues:** ${gs.spfIssueCount} of ${gs.scannedSites} site(s) (${gs.spfMissingCount} missing, ${gs.spfDuplicateCount} duplicate, ${gs.spfWeakCount} weak)`,
+    `- **DMARC Issues:** ${gs.dmarcIssueCount} of ${gs.scannedSites} site(s) (${gs.dmarcMissingCount} missing, ${gs.dmarcMonitorCount} p=none, ${gs.dmarcDuplicateCount} duplicate)`,
     `- **Scope:** ${FREE_WEBSITE_SCAN_SCOPE}`,
     `- **Limitations:** ${FREE_WEBSITE_SCAN_LIMITATIONS}`,
     '',
-    '| Site | Grade | Score | Crit | High | Med | Low | SPF | DMARC | TLS Days |',
-    '| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+    '## Group Summary',
+    '',
+    `**${gs.headline}**`,
+    '',
+    ...gs.takeaways.map((t) => `- ${t}`),
+    '',
+    '## Site Breakdown',
+    '',
+    '| Site | Combined | Web/TLS | DNS | MX | SPF | DMARC | TLS Days |',
+    '| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
     ...entries.map((e) => {
       if (e.status !== 'ok' || !e.result) {
-        return `| ${e.hostname} | Error | — | — | — | — | — | — | — | — |`;
+        return `| ${e.hostname} | Error | — | — | — | — | — | — |`;
       }
       const r = e.result;
-      const spf = !r.dns ? '—' : r.dns.spf.length === 0 ? 'Missing' : /\+all\b/i.test(r.dns.spf[0]) ? '+all' : 'OK';
-      const dmarc = !r.dns ? '—' : r.dns.dmarc.length === 0 ? 'Missing' : /\bp\s*=\s*none\b/i.test(r.dns.dmarc[0]) ? 'p=none' : 'OK';
-      return `| ${r.hostname} | **${r.grade}** | ${r.score}/100 | ${r.bySeverity.critical} | ${r.bySeverity.high} | ${r.bySeverity.medium} | ${r.bySeverity.low} | ${spf} | ${dmarc} | ${r.tlsDaysRemaining ?? '—'} |`;
+      const spf = classifySpfStatus(r.dns).label;
+      const dmarc = classifyDmarcStatus(r.dns).label;
+      const mxLabel = !r.dns ? '—' : r.dns.mxCount === 0 ? 'None' : String(r.dns.mxCount);
+      return `| ${r.hostname} | **${r.grade}** (${r.score}) | ${r.webOnlyGrade} (${r.webOnlyScore}) | ${r.dnsScore ?? '—'} | ${mxLabel} | ${spf} | ${dmarc} | ${r.tlsDaysRemaining ?? '—'} |`;
     }),
   ];
   return lines.join('\n');
@@ -1540,7 +1803,10 @@ export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
     `# Comply OS Passive Website Audit: ${result.hostname}`,
     '',
     `- **Target URL:** ${result.targetUrl}`,
-    `- **Grade:** ${result.grade} (${result.score}/100)`,
+    `- **Scoring Version:** \`${result.scoringVersion}\` (Headers + TLS + Email DNS)`,
+    `- **Combined Grade:** ${result.grade} (${result.score}/100)`,
+    `- **Headers & TLS Sub-Score:** ${result.webOnlyGrade} (${result.webOnlyScore}/100)`,
+    ...(result.dnsScore !== null ? [`- **Email DNS Sub-Score:** ${result.dnsScore}/100`] : []),
     `- **Scope:** ${FREE_WEBSITE_SCAN_SCOPE}`,
     `- **Limitations:** ${FREE_WEBSITE_SCAN_LIMITATIONS}`,
     `- **Findings:** ${result.findings.length} (Critical: ${result.bySeverity.critical}, High: ${result.bySeverity.high}, Medium: ${result.bySeverity.medium}, Low: ${result.bySeverity.low})`,
@@ -1563,7 +1829,8 @@ export function exportWebsiteAuditMarkdown(result: WebsiteAuditResult): string {
 export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
   return JSON.stringify(
     {
-      schemaVersion: '1.12.0',
+      schemaVersion: '1.13.1',
+      scoringVersion: result.scoringVersion,
       tool: 'Comply OS Website Audit',
       exportedAt: new Date().toISOString(),
       targetUrl: result.targetUrl,
@@ -1571,6 +1838,9 @@ export function exportWebsiteAuditJson(result: WebsiteAuditResult): string {
       isHttps: result.isHttps,
       score: result.score,
       grade: result.grade,
+      webOnlyScore: result.webOnlyScore,
+      webOnlyGrade: result.webOnlyGrade,
+      dnsScore: result.dnsScore,
       scope: FREE_WEBSITE_SCAN_SCOPE,
       limitations: FREE_WEBSITE_SCAN_LIMITATIONS,
       statusChain: result.statusChain,

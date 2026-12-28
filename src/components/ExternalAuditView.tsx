@@ -29,11 +29,15 @@ import {
   SAMPLE_GITHUB_AUDIT_JSON,
   SAMPLE_WEBSITE_SNAPSHOT,
   SAMPLE_WORKFLOW_YAML,
+  WEB_SCORING_VERSION,
   auditGitHubActionsYaml,
   auditGitHubRepoJson,
   auditWebsiteSnapshot,
   auditWorkspaceWorkflows,
   buildExecutiveAuditSummary,
+  buildPortfolioGroupSummary,
+  classifyDmarcStatus,
+  classifySpfStatus,
   exportGitHubAuditJson,
   exportGitHubAuditMarkdown,
   exportPortfolioCsv,
@@ -82,9 +86,23 @@ function loadPortfolioState(): { urlsText: string; entries: PortfolioSiteEntry[]
     const raw = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
     if (!raw) return { urlsText: '', entries: [] };
     const parsed = JSON.parse(raw) as { urlsText?: string; entries?: PortfolioSiteEntry[] };
+    const rawEntries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    const entries = rawEntries.map((entry) => {
+      if (entry.status === 'ok' && entry.rawJson) {
+        try {
+          return {
+            ...entry,
+            result: auditWebsiteSnapshot({ targetUrl: entry.url, rawHeaders: entry.rawJson }),
+          };
+        } catch {
+          return entry;
+        }
+      }
+      return entry;
+    });
     return {
       urlsText: typeof parsed.urlsText === 'string' ? parsed.urlsText : '',
-      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+      entries,
     };
   } catch {
     return { urlsText: '', entries: [] };
@@ -434,29 +452,42 @@ export function ExternalAuditView({
     return 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]';
   }
 
+  function statusToneClasses(tone: 'ok' | 'warn' | 'bad' | 'muted'): string {
+    if (tone === 'ok') return 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]';
+    if (tone === 'warn') return 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]';
+    if (tone === 'bad') return 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]';
+    return 'text-slate-600 bg-slate-50 border-slate-200';
+  }
+
   function renderDnsChips(dns?: EmailDnsInfo | null) {
     if (!dns) return null;
-    const spfOk = dns.spf.length === 1 && !/\+all\b|\?all\b/i.test(dns.spf[0]);
-    const dmarcVal = dns.dmarc[0] ?? '';
-    const dmarcOk = dns.dmarc.length > 0 && !/\bp\s*=\s*none\b/i.test(dmarcVal);
-    const dmarcMonitor = dns.dmarc.length > 0 && /\bp\s*=\s*none\b/i.test(dmarcVal);
+    const spf = classifySpfStatus(dns);
+    const dmarc = classifyDmarcStatus(dns);
     const dkimOk = dns.dkimSelectorsFound.length > 0;
     const caaOk = dns.caa.length > 0;
     return (
       <div className="px-4 sm:px-5 pb-3 flex flex-wrap items-center gap-1.5 text-[11px]">
         <span className="font-semibold text-slate-500 mr-0.5">Email DNS ({dns.domain}):</span>
-        <span className={`px-2 py-0.5 rounded-md border font-medium ${spfOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]'}`}>
-          SPF: {dns.spf.length === 0 ? 'Missing' : spfOk ? 'OK' : 'Weak'}
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${dns.mxCount === 0 ? 'text-slate-700 bg-slate-100 border-slate-300' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
+          MX: {dns.mxCount === 0 ? 'None (no mail)' : dns.mxCount}
         </span>
-        <span className={`px-2 py-0.5 rounded-md border font-medium ${dmarcOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : dmarcMonitor ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]' : 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]'}`}>
-          DMARC: {dns.dmarc.length === 0 ? 'Missing' : dmarcMonitor ? 'p=none' : 'Enforced'}
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${statusToneClasses(spf.tone)}`}>
+          SPF: {spf.label}
         </span>
-        <span className={`px-2 py-0.5 rounded-md border font-medium ${dkimOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
-          DKIM: {dkimOk ? dns.dkimSelectorsFound[0] : 'Not detected'}
+        <span className={`px-2 py-0.5 rounded-md border font-medium ${statusToneClasses(dmarc.tone)}`}>
+          DMARC: {dmarc.label}
         </span>
+        {dns.mxCount > 0 && (
+          <span className={`px-2 py-0.5 rounded-md border font-medium ${dkimOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
+            DKIM: {dkimOk ? dns.dkimSelectorsFound[0] : 'Not detected'}
+          </span>
+        )}
         <span className={`px-2 py-0.5 rounded-md border font-medium ${caaOk ? 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]' : 'text-slate-600 bg-slate-50 border-slate-200'}`}>
           CAA: {caaOk ? 'Present' : 'Missing'}
         </span>
+        {dns.dnsSource && (
+          <span className="text-[10px] font-mono text-slate-400">via {dns.dnsSource}</span>
+        )}
       </div>
     );
   }
@@ -468,6 +499,10 @@ export function ExternalAuditView({
     subtitle: string;
     grade: SecurityGrade;
     score: number;
+    scoringVersion?: string;
+    webOnlyScore?: number;
+    webOnlyGrade?: SecurityGrade;
+    dnsScore?: number | null;
     bySeverity: Record<FindingSeverity, number>;
     findings: ExternalFinding[];
     passedChecks: string[];
@@ -493,11 +528,18 @@ export function ExternalAuditView({
         )}
         {/* Result Header */}
         <div className="p-4 sm:p-5 flex items-start gap-3.5 sm:gap-4">
-          <div
-            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl border shrink-0 flex flex-col items-center justify-center font-display ${gradeBadgeClasses(params.grade)}`}
-          >
-            <span className="text-xl sm:text-2xl font-bold leading-none">{params.grade}</span>
-            <span className="text-[10px] font-mono tabular-nums mt-0.5">{params.score}/100</span>
+          <div className="flex flex-col items-center shrink-0 gap-1">
+            <div
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl border flex flex-col items-center justify-center font-display ${gradeBadgeClasses(params.grade)}`}
+            >
+              <span className="text-xl sm:text-2xl font-bold leading-none">{params.grade}</span>
+              <span className="text-[10px] font-mono tabular-nums mt-0.5">{params.score}/100</span>
+            </div>
+            {params.scoringVersion && (
+              <span className="text-[9px] font-mono text-slate-400 whitespace-nowrap">
+                {params.scoringVersion}
+              </span>
+            )}
           </div>
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -515,6 +557,21 @@ export function ExternalAuditView({
             </div>
             <p className="text-xs text-slate-700 leading-relaxed">{summary.headline}</p>
             <p className="text-[11px] font-mono text-slate-500 truncate">{params.subtitle}</p>
+            {params.subject === 'website' && params.webOnlyScore !== undefined && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium tabular-nums">
+                  Headers &amp; TLS: {params.webOnlyGrade} ({params.webOnlyScore}/100)
+                </span>
+                {params.dnsScore !== null && params.dnsScore !== undefined && (
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium tabular-nums">
+                    Email DNS: {params.dnsScore}/100
+                  </span>
+                )}
+                <span className="text-[10px] text-slate-400">
+                  Compare historical scores only within the same version ({params.scoringVersion ?? WEB_SCORING_VERSION}).
+                </span>
+              </div>
+            )}
             {params.subject === 'website' && (
               <p className="text-[11px] text-slate-500 leading-snug pt-0.5">
                 <strong className="font-medium text-slate-700">Scope:</strong> {FREE_WEBSITE_SCAN_SCOPE}{' '}
@@ -1084,6 +1141,10 @@ export function ExternalAuditView({
               ].join(' · '),
               grade: webResult.grade,
               score: webResult.score,
+              scoringVersion: webResult.scoringVersion,
+              webOnlyScore: webResult.webOnlyScore,
+              webOnlyGrade: webResult.webOnlyGrade,
+              dnsScore: webResult.dnsScore,
               bySeverity: webResult.bySeverity,
               findings: webResult.findings,
               passedChecks: webResult.passedChecks,
@@ -1312,31 +1373,73 @@ export function ExternalAuditView({
           {orgEntries.length > 0 ? (
             <section className="space-y-3">
               {(() => {
-                const ok = orgEntries.filter((e) => e.status === 'ok' && e.result);
-                const avg = ok.length > 0 ? Math.round(ok.reduce((s, e) => s + (e.result?.score ?? 0), 0) / ok.length) : 0;
-                const highCrit = ok.reduce((s, e) => s + (e.result?.bySeverity.critical ?? 0) + (e.result?.bySeverity.high ?? 0), 0);
-                const missingEmailAuth = ok.filter(
-                  (e) => e.result?.dns && (e.result.dns.spf.length === 0 || e.result.dns.dmarc.length === 0)
-                ).length;
+                const gs = buildPortfolioGroupSummary(orgEntries);
+                const spfSub = [
+                  ...(gs.spfMissingCount > 0 ? [`${gs.spfMissingCount} missing`] : []),
+                  ...(gs.spfDuplicateCount > 0 ? [`${gs.spfDuplicateCount} duplicate`] : []),
+                  ...(gs.spfWeakCount > 0 ? [`${gs.spfWeakCount} weak`] : []),
+                ].join(' · ') || 'All valid';
+                const dmarcSub = [
+                  ...(gs.dmarcMissingCount > 0 ? [`${gs.dmarcMissingCount} missing`] : []),
+                  ...(gs.dmarcMonitorCount > 0 ? [`${gs.dmarcMonitorCount} p=none`] : []),
+                  ...(gs.dmarcDuplicateCount > 0 ? [`${gs.dmarcDuplicateCount} duplicate`] : []),
+                ].join(' · ') || 'All enforced';
                 return (
-                  <div className="print-card grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    <div className="bg-white border border-slate-200 rounded-xl p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Sites Scanned</div>
-                      <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{ok.length}/{orgEntries.length}</div>
+                  <>
+                    {/* Trustee-Ready Executive Group Summary */}
+                    <div className="print-card bg-[#EEF4FF]/70 border border-[#BFDBFE] rounded-xl p-4 sm:p-5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#1D4ED8]">
+                          Group Summary
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          Scoring version: {WEB_SCORING_VERSION}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-slate-900 leading-snug">
+                        {gs.headline}
+                      </p>
+                      {gs.takeaways.length > 0 && (
+                        <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside">
+                          {gs.takeaways.map((item) => (
+                            <li key={item} className="leading-relaxed">{item}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-xl p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Average Score</div>
-                      <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{ok.length > 0 ? `${scoreToGrade(avg)} (${avg})` : '—'}</div>
+
+                    {/* Unambiguous Per-Metric KPI Strip */}
+                    <div className="print-card grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="bg-white border border-slate-200 rounded-xl p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Sites Scanned</div>
+                        <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{gs.scannedSites} of {gs.totalSites}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">Distinct websites</div>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded-xl p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Average Combined</div>
+                        <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                          {gs.scannedSites > 0 ? `${scoreToGrade(gs.avgScore)} (${gs.avgScore})` : '—'}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                          Headers &amp; TLS avg: {gs.scannedSites > 0 ? `${gs.avgWebOnlyScore}/100` : '—'}
+                        </div>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded-xl p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">SPF Issues</div>
+                        <div className={`text-lg font-bold tabular-nums mt-0.5 ${gs.spfIssueCount > 0 ? 'text-[#DC2626]' : 'text-[#047857]'}`}>
+                          {gs.spfIssueCount} of {gs.scannedSites} sites
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{spfSub}</div>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded-xl p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">DMARC Issues</div>
+                        <div className={`text-lg font-bold tabular-nums mt-0.5 ${gs.dmarcIssueCount > 0 ? 'text-[#B45309]' : 'text-[#047857]'}`}>
+                          {gs.dmarcIssueCount} of {gs.scannedSites} sites
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{dmarcSub}</div>
+                      </div>
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-xl p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Crit / High Issues</div>
-                      <div className={`text-lg font-bold tabular-nums mt-0.5 ${highCrit > 0 ? 'text-[#DC2626]' : 'text-[#047857]'}`}>{highCrit}</div>
-                    </div>
-                    <div className="bg-white border border-slate-200 rounded-xl p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Missing SPF/DMARC</div>
-                      <div className={`text-lg font-bold tabular-nums mt-0.5 ${missingEmailAuth > 0 ? 'text-[#B45309]' : 'text-[#047857]'}`}>{missingEmailAuth}</div>
-                    </div>
-                  </div>
+                  </>
                 );
               })()}
 
@@ -1345,8 +1448,9 @@ export function ExternalAuditView({
                   <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
                     <tr>
                       <th className="py-2.5 px-3 font-semibold">Website</th>
-                      <th className="py-2.5 px-3 font-semibold">Grade</th>
-                      <th className="py-2.5 px-3 font-semibold">Issues</th>
+                      <th className="py-2.5 px-3 font-semibold">Combined</th>
+                      <th className="py-2.5 px-3 font-semibold">Web / TLS</th>
+                      <th className="py-2.5 px-3 font-semibold">MX</th>
                       <th className="py-2.5 px-3 font-semibold">SPF</th>
                       <th className="py-2.5 px-3 font-semibold">DMARC</th>
                       <th className="py-2.5 px-3 font-semibold">TLS Days</th>
@@ -1356,8 +1460,12 @@ export function ExternalAuditView({
                   <tbody className="divide-y divide-slate-100">
                     {orgEntries.map((entry) => {
                       const r = entry.result;
-                      const spfLabel = !r?.dns ? '—' : r.dns.spf.length === 0 ? 'Missing' : /\+all\b|\?all\b/i.test(r.dns.spf[0]) ? 'Weak' : 'OK';
-                      const dmarcLabel = !r?.dns ? '—' : r.dns.dmarc.length === 0 ? 'Missing' : /\bp\s*=\s*none\b/i.test(r.dns.dmarc[0]) ? 'p=none' : 'Enforced';
+                      const spf = classifySpfStatus(r?.dns);
+                      const dmarc = classifyDmarcStatus(r?.dns);
+                      const spfColor =
+                        spf.tone === 'ok' ? 'text-[#047857]' : spf.tone === 'warn' ? 'text-[#B45309]' : spf.tone === 'bad' ? 'text-[#DC2626]' : 'text-slate-400';
+                      const dmarcColor =
+                        dmarc.tone === 'ok' ? 'text-[#047857]' : dmarc.tone === 'warn' ? 'text-[#B45309]' : dmarc.tone === 'bad' ? 'text-[#DC2626]' : 'text-slate-400';
                       return (
                         <tr key={entry.url} className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-3 font-mono text-[11px] text-slate-900 whitespace-nowrap">{entry.hostname}</td>
@@ -1371,10 +1479,13 @@ export function ExternalAuditView({
                             )}
                           </td>
                           <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-700">
-                            {r ? `${r.findings.length} (${r.bySeverity.critical + r.bySeverity.high} C/H)` : entry.error?.slice(0, 40) ?? 'Failed'}
+                            {r ? `${r.webOnlyGrade} · ${r.webOnlyScore}` : '—'}
                           </td>
-                          <td className={`py-2.5 px-3 whitespace-nowrap font-medium ${spfLabel === 'OK' ? 'text-[#047857]' : spfLabel === '—' ? 'text-slate-400' : 'text-[#DC2626]'}`}>{spfLabel}</td>
-                          <td className={`py-2.5 px-3 whitespace-nowrap font-medium ${dmarcLabel === 'Enforced' ? 'text-[#047857]' : dmarcLabel === 'p=none' ? 'text-[#B45309]' : dmarcLabel === '—' ? 'text-slate-400' : 'text-[#DC2626]'}`}>{dmarcLabel}</td>
+                          <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-600">
+                            {!r?.dns ? '—' : r.dns.mxCount === 0 ? 'None' : r.dns.mxCount}
+                          </td>
+                          <td className={`py-2.5 px-3 whitespace-nowrap font-medium ${spfColor}`}>{spf.label}</td>
+                          <td className={`py-2.5 px-3 whitespace-nowrap font-medium ${dmarcColor}`}>{dmarc.label}</td>
                           <td className="py-2.5 px-3 tabular-nums whitespace-nowrap text-slate-700">{r?.tlsDaysRemaining ?? '—'}</td>
                           <td className="no-print py-2.5 px-3 text-right whitespace-nowrap">
                             {r && entry.rawJson && (
@@ -1398,7 +1509,7 @@ export function ExternalAuditView({
                 </table>
               </div>
               <p className="text-[11px] text-slate-500">
-                <strong className="font-medium text-slate-700">Scope:</strong> {FREE_WEBSITE_SCAN_SCOPE} {FREE_WEBSITE_SCAN_LIMITATIONS}
+                <strong className="font-medium text-slate-700">Scope ({WEB_SCORING_VERSION}):</strong> {FREE_WEBSITE_SCAN_SCOPE} {FREE_WEBSITE_SCAN_LIMITATIONS}
               </p>
             </section>
           ) : (
@@ -1692,7 +1803,8 @@ export function ExternalAuditView({
         </div>
       )}
 
-      {/* Compact 3-Pillar Scorecard & Dossier — Moved BELOW the tool so the scanner sits above the fold */}
+      {/* Compact 3-Pillar Scorecard & Dossier — Hidden in Org Scan mode so two organisations never share one screen */}
+      {mode !== 'org' && (
       <section className="no-print bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1831,6 +1943,7 @@ export function ExternalAuditView({
           </a>
         </div>
       </section>
+      )}
     </div>
   );
 }
