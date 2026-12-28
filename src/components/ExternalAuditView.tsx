@@ -701,7 +701,7 @@ export function ExternalAuditView({
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-md whitespace-nowrap"
                 >
                   <Download className="h-3 w-3" aria-hidden="true" />
-                  Report
+                  .md
                 </button>
               </div>
             </div>
@@ -949,7 +949,7 @@ export function ExternalAuditView({
                       className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      Report
+                      .md
                     </button>
                   </>
                 )}
