@@ -228,30 +228,28 @@ export function AuditWorkspace({
 
       {/* Top Workspace Header & Summary Metrics */}
       <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-6 py-5 bg-gradient-to-r from-[#F3F7FF] via-white to-[#F0FDFA] border-b border-slate-200/80">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-gradient-to-r from-[#F3F7FF] via-white to-[#F0FDFA] border-b border-slate-200/80">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <span className="font-medium text-[#1D4ED8]">Current Baseline</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{report.summary.totalFilesScanned} files scanned</span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-600">
+              <span className="tabular-nums">{report.summary.totalFilesScanned} files</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{report.summary.totalLinesScanned.toLocaleString()} lines</span>
               <span aria-hidden="true">·</span>
-              <span className="text-[#0F766E] font-medium">0 bytes sent off-device</span>
+              <span className="text-[#0F766E] font-medium">0 bytes uploaded</span>
             </div>
-            <h1 className="mt-1 text-xl font-semibold text-slate-900 truncate">
+            <h1 className="mt-0.5 text-lg sm:text-xl font-semibold text-slate-900 truncate">
               {report.projectName}
             </h1>
           </div>
 
-          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+          <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Printer className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-              Print / PDF
+              PDF
             </button>
             <button
               type="button"
@@ -262,10 +260,10 @@ export function AuditWorkspace({
                   'text/markdown'
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
-              Export Markdown
+              MD
             </button>
             <button
               type="button"
@@ -276,10 +274,10 @@ export function AuditWorkspace({
                   'text/csv'
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
-              Export CSV
+              CSV
             </button>
             <button
               type="button"
@@ -290,10 +288,10 @@ export function AuditWorkspace({
                   'application/json'
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-[#93C5FD] hover:bg-[#EFF6FF]/60 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="h-3.5 w-3.5 text-[#4338CA]" aria-hidden="true" />
-              Export JSON
+              JSON
             </button>
             <button
               type="button"
