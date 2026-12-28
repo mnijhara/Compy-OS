@@ -502,7 +502,33 @@ function inspectEmailDns(string $host): array {
     ];
 }
 
+/**
+ * Passive read-only HEAD check for commonly forgotten sensitive paths.
+ * Returns HTTP status codes only (200/401/403); zero response bodies stored.
+ * @return array<int, array{path:string,status:int}>
+ */
+function inspectExposedPaths(string $origin, float $startTime): array {
+    $candidates = ['/.env', '/.git/HEAD', '/phpinfo.php', '/wp-login.php', '/admin/'];
+    $found = [];
+    // Canary prevents false positives on SPAs/CDNs that return HTTP 200 for every unknown path
+    $canaryTarget = validateAndResolveUrl($origin . '/__comply_nonexistent_canary_9f3a');
+    $canaryResp = singleHopFetch($canaryTarget, true, 0);
+    $spaCatchAll = $canaryResp['ok'] && $canaryResp['status'] === 200;
+
+    foreach ($candidates as $path) {
+        if ((microtime(true) - $startTime) > 13.5) break;
+        $target = validateAndResolveUrl($origin . $path);
+        $resp = singleHopFetch($target, true, 0);
+        if (!$resp['ok']) continue;
+        if ($resp['status'] === 401 || ($resp['status'] === 200 && !$spaCatchAll)) {
+            $found[] = ['path' => $path, 'status' => $resp['status']];
+        }
+    }
+    return $found;
+}
+
 $dnsInfo = inspectEmailDns($finalTarget['host']);
+$exposedPaths = inspectExposedPaths($finalOrigin, $startTime);
 
 respondJson(200, [
     'tool' => 'Comply OS Website Audit',
@@ -515,4 +541,5 @@ respondJson(200, [
     'securityTxt' => $securityTxt,
     'robotsTxt' => $robotsTxt,
     'dns' => $dnsInfo,
+    'exposedPaths' => $exposedPaths,
 ]);

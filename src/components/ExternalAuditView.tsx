@@ -19,6 +19,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { redactSecrets } from '../engine/export';
+import { buildGitHubIssueUrl, buildJiraTicketText } from '../engine/enterprise';
 import {
   FREE_WEBSITE_SCAN_LIMITATIONS,
   FREE_WEBSITE_SCAN_SCOPE,
@@ -717,27 +718,51 @@ export function ExternalAuditView({
                         </button>
                       </div>
                     )}
-                    <div className="no-print pt-1 flex items-center justify-between gap-2">
+                    <div className="no-print pt-1 flex flex-wrap items-center justify-between gap-2">
                       <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 rounded">
                         {f.source}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => copyWithFeedback(`ticket-${f.id}`, buildExternalTicket(f, targetLabel))}
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
-                      >
-                        {copiedKey === `ticket-${f.id}` ? (
-                          <>
-                            <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" aria-hidden="true" />
-                            Copy Ticket
-                          </>
-                        )}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => copyWithFeedback(`jira-${f.id}`, buildJiraTicketText(f, targetLabel))}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded whitespace-nowrap"
+                        >
+                          {copiedKey === `jira-${f.id}` ? (
+                            <>
+                              <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
+                              Copied Jira
+                            </>
+                          ) : (
+                            'Copy Jira'
+                          )}
+                        </button>
+                        <a
+                          href={buildGitHubIssueUrl(effectiveRepo, f, targetLabel)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded whitespace-nowrap"
+                        >
+                          GitHub Issue ↗
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyWithFeedback(`ticket-${f.id}`, buildExternalTicket(f, targetLabel))}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
+                        >
+                          {copiedKey === `ticket-${f.id}` ? (
+                            <>
+                              <Check className="h-3 w-3 text-[#16A34A]" aria-hidden="true" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              Copy Ticket
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </details>

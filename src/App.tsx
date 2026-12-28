@@ -6,6 +6,7 @@ import {
   History,
   Lock,
   Menu,
+  Scale,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
@@ -57,11 +58,12 @@ import { SelfAssessmentView } from './components/SelfAssessmentView';
 import { PolicyRulesView } from './components/PolicyRulesView';
 import { AuditHistoryView } from './components/AuditHistoryView';
 import { LocalPrivacyView } from './components/LocalPrivacyView';
+import { TrustView } from './components/TrustView';
 import { LocalIntakeModal } from './components/LocalIntakeModal';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
 
-type NavSection = 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy';
+type NavSection = 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy' | 'trust';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'workspace', label: 'Audit Workspace', icon: Shield },
@@ -71,6 +73,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ cl
   { id: 'policy', label: 'Policy & Rules', icon: SlidersHorizontal },
   { id: 'history', label: 'Audit History', icon: History },
   { id: 'privacy', label: 'Local CLI & Privacy', icon: Lock },
+  { id: 'trust', label: 'Trust, India & Pricing', icon: Scale },
 ];
 
 function computeBaselineVerdict(report: AuditReport, policy: AuditPolicy): GateVerdict {
@@ -452,7 +455,7 @@ export default function App() {
             Code analysis runs locally in browser memory. Zero files leave your system.
           </p>
           <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.12.0 · Rulepack {RULE_PACK_VERSION}
+            v1.13.0 · Rulepack {RULE_PACK_VERSION}
           </div>
         </div>
       </aside>
@@ -632,6 +635,7 @@ export default function App() {
               onRestoreBackup={handleRestoreBackup}
             />
           )}
+          {activeNav === 'trust' && <TrustView />}
         </main>
       </div>
 

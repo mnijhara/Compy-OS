@@ -19,6 +19,7 @@ import type {
   SkippedFileInfo,
 } from '../engine/types';
 import { exportAuditJson, exportAuditMarkdown, exportAuditSarif, exportFindingsCsv, redactSecrets } from '../engine/export';
+import { exportCycloneDxSbomJson, scanDependenciesAndSbom } from '../engine/sbom';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { CategoryText, SeverityText } from './SeverityLabel';
 
@@ -987,6 +988,65 @@ export function AuditWorkspace({
           )}
         </section>
       )}
+
+      {/* Local Offline SBOM & Vulnerable Third-Party Libraries */}
+      {(() => {
+        const sbom = scanDependenciesAndSbom(report.files);
+        if (sbom.components.length === 0 && sbom.manifestsScanned.length === 0) return null;
+        return (
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Third-Party Libraries &amp; SBOM ({sbom.components.length} components)
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Manifests: {sbom.manifestsScanned.join(', ')} · {sbom.findings.length} known vulnerable match(es)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerLocalDownload(
+                    `comply-os-sbom-${report.projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.cdx.json`,
+                    exportCycloneDxSbomJson(sbom, report.projectName),
+                    'application/json'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-md whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Export CycloneDX SBOM
+              </button>
+            </div>
+            {sbom.findings.length > 0 && (
+              <div className="divide-y divide-slate-100">
+                {sbom.findings.map((df) => (
+                  <div key={df.id} className="px-5 py-3 flex flex-wrap items-start justify-between gap-2 text-xs">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SeverityText severity={df.severity} />
+                        <span className="font-mono text-[10px] font-semibold text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 rounded">
+                          {df.ruleCode} · {df.cve}
+                        </span>
+                        <span className="font-mono font-semibold text-slate-900">
+                          {df.packageName}@{df.installedVersion}
+                        </span>
+                        <span className="text-[11px] text-slate-500">({df.ecosystem})</span>
+                      </div>
+                      <p className="text-slate-600">{df.summary} Upgrade to <strong>&gt;= {df.fixedIn}</strong>.</p>
+                    </div>
+                    <span className="font-mono text-[10px] text-slate-400 shrink-0">{df.manifestPath}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="px-5 py-2.5 bg-[#F8FAFF] border-t border-slate-100 text-[11px] text-slate-500">
+              {sbom.disclaimer} (Advisory snapshot: {sbom.advisorySnapshotDate})
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 }

@@ -929,9 +929,295 @@ export const BUILTIN_RULES: AuditRule[] = [
     fileExtensions: ['.sql', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rb', '.php'],
     match: regexLineMatcher(/\bORDER\s+BY\s+(?:RAND|RANDOM)\s*\(\s*\)/i),
   },
+  // =========================================================================
+  // MULTI-LANGUAGE (JAVA, .NET/C#, PHP, PYTHON) & CRYPTO RULES
+  // =========================================================================
+  {
+    id: 'LANG-JAVA-001',
+    title: 'Java unsafe deserialization or OS command execution',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-502 / CWE-78 (Java)',
+    summary:
+      'Calling ObjectInputStream.readObject() on untrusted streams or Runtime.getRuntime().exec() with dynamic input enables remote code execution in Java/Spring enterprise apps.',
+    blastRadius:
+      'Full server takeover, lateral movement inside internal networks, and exposure of regulated customer records.',
+    remediation:
+      'Use JSON/Protobuf with strict DTO types instead of Java serialization, and pass fixed argument arrays to ProcessBuilder without invoking a shell.',
+    safeExample: `ProcessBuilder pb = new ProcessBuilder("/usr/bin/pdftotext", validatedPath);\npb.redirectErrorStream(true);\nProcess proc = pb.start();`,
+    fileExtensions: ['.java', '.kt'],
+    match: regexLineMatcher(/\b(?:ObjectInputStream\s*\(|\.readObject\s*\(|Runtime\.getRuntime\(\)\.exec\s*\()/),
+  },
+  {
+    id: 'LANG-DOTNET-001',
+    title: '.NET unsafe BinaryFormatter or dynamic SQL command',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-502 / CWE-89 (.NET)',
+    summary:
+      'BinaryFormatter is deprecated due to remote code execution risk, and concatenating strings into SqlCommand allows SQL injection in ASP.NET applications.',
+    blastRadius:
+      'Arbitrary code execution on Windows/Linux app servers or full database exfiltration.',
+    remediation:
+      'Migrate BinaryFormatter to System.Text.Json and always use SqlParameter bindings for SqlCommand queries.',
+    safeExample: `using var cmd = new SqlCommand("SELECT id, name FROM Users WHERE Email = @email", conn);\ncmd.Parameters.AddWithValue("@email", email);`,
+    fileExtensions: ['.cs', '.vb'],
+    match: regexLineMatcher(/\b(?:BinaryFormatter\b|new\s+SqlCommand\s*\([^)]*(?:\+|string\.Format|\$"))/),
+  },
+  {
+    id: 'LANG-PHP-001',
+    title: 'PHP dangerous execution, unserialize, or legacy mysql_* call',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-94 / CWE-502 / CWE-89 (PHP)',
+    summary:
+      'PHP functions like eval(), shell_exec(), unserialize(), and removed mysql_query() expose web portals to code injection, object injection, and SQL injection.',
+    blastRadius:
+      'Remote shell execution, website defacement, and database breach.',
+    remediation:
+      'Replace unserialize() with json_decode(), remove eval()/shell_exec(), and use PDO prepared statements.',
+    safeExample: `$stmt = $pdo->prepare('SELECT id, email FROM users WHERE id = :id');\n$stmt->execute(['id' => (int) $userId]);`,
+    fileExtensions: ['.php', '.phtml'],
+    match: regexLineMatcher(/\b(?:eval|shell_exec|passthru|unserialize|mysql_query)\s*\(/),
+  },
+  {
+    id: 'LANG-PY-001',
+    title: 'Python unsafe pickle, yaml.load, or shell=True subprocess',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-502 / CWE-78 (Python)',
+    summary:
+      'pickle.loads(), yaml.load() without SafeLoader, and subprocess calls with shell=True can execute arbitrary Python or shell commands on untrusted inputs.',
+    blastRadius:
+      'Code execution in Django/Flask/FastAPI workers, data pipelines, and ML inference APIs.',
+    remediation:
+      'Use json.loads(), yaml.safe_load(), and pass an argument list with shell=False to subprocess.run().',
+    safeExample: `import json, subprocess, yaml\ndata = yaml.safe_load(raw_text)\nsubprocess.run(["/usr/bin/ls", "-la", safe_dir], shell=False, check=True)`,
+    fileExtensions: ['.py'],
+    match: regexLineMatcher(/\b(?:pickle\.loads?\s*\(|yaml\.load\s*\((?![^)]*SafeLoader)|subprocess\.(?:run|Popen|call)\s*\([^)]*shell\s*=\s*True)/),
+  },
+  {
+    id: 'SEC-CRYPTO-001',
+    title: 'Weak cryptographic hash algorithm (MD5 or SHA-1)',
+    category: 'security',
+    severity: 'medium',
+    cweOrPattern: 'CWE-328',
+    summary:
+      'MD5 and SHA-1 are collision-prone and unsuitable for passwords, integrity tokens, or signatures across Java, .NET, PHP, Python, and JS services.',
+    blastRadius:
+      'Password cracking, forged checksums, and non-compliance with DPDP Rule 6 / RBI / NIST cryptographic baselines.',
+    remediation:
+      'Use Argon2id or bcrypt for passwords, and SHA-256 / SHA-384 for integrity digests.',
+    safeExample: `// Use SHA-256 for digests or Argon2id/bcrypt for passwords\nMessageDigest digest = MessageDigest.getInstance("SHA-256");`,
+    fileExtensions: ['.java', '.cs', '.php', '.py', '.ts', '.js', '.go'],
+    match: regexLineMatcher(/\b(?:md5\s*\(|sha1\s*\(|MD5\.Create\s*\(|SHA1\.Create\s*\(|hashlib\.(?:md5|sha1)\s*\(|getInstance\s*\(\s*["'](?:MD5|SHA-?1)["']|createHash\s*\(\s*['"](?:md5|sha1)['"])/i),
+  },
+  // =========================================================================
+  // CLOUD CONFIGURATION RULES (S3, IAM, ENCRYPTION)
+  // =========================================================================
+  {
+    id: 'CLD-001',
+    title: 'Publicly accessible cloud storage bucket configuration',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-284 (Cloud Storage)',
+    summary:
+      'Cloud storage buckets configured with public-read, public-read-write, or allUsers expose stored documents, backups, and PII directly to the internet.',
+    blastRadius:
+      'Mass data leak of customer KYC files, student records, invoices, or database snapshots.',
+    remediation:
+      'Block public bucket access at the account level and serve private objects only via short-lived signed URLs.',
+    safeExample: `resource "aws_s3_bucket_public_access_block" "private" {\n  bucket                  = aws_s3_bucket.docs.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls      = true\n  restrict_public_buckets = true\n}`,
+    fileExtensions: ['.tf', '.tfvars', '.yaml', '.yml', '.json'],
+    match: regexLineMatcher(/(?:acl\s*=\s*["']public-read(?:-write)?["']|"allUsers"|"allAuthenticatedUsers")/i),
+  },
+  {
+    id: 'CLD-002',
+    title: 'Overly broad IAM wildcard permission (*)',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-250 (IAM Least Privilege)',
+    summary:
+      'IAM policies granting Action: "*" or actions = ["*"] violate least privilege and let any compromised workload administer the entire cloud account.',
+    blastRadius:
+      'Account-wide ransomware deletion, privilege escalation, and exfiltration of all cloud secrets and backups.',
+    remediation:
+      'Scope IAM actions and Resource ARNs strictly to the specific buckets, tables, or queues this workload needs.',
+    safeExample: `"Action": ["s3:GetObject", "s3:PutObject"],\n"Resource": "arn:aws:s3:::prod-app-docs/*"`,
+    fileExtensions: ['.tf', '.json', '.yaml', '.yml'],
+    match: regexLineMatcher(/(?:"Action"\s*:\s*"\*"|"Action"\s*:\s*\[\s*"\*"\s*\]|actions\s*=\s*\[\s*"\*"\s*\])/i),
+  },
+  {
+    id: 'CLD-003',
+    title: 'Unencrypted cloud database, volume, or backup disk',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-311 (Cloud Encryption)',
+    summary:
+      'Setting encrypted = false or storage_encrypted = false stores regulated data in plaintext at rest.',
+    blastRadius:
+      'Violation of DPDP Rule 6 encryption expectations, RBI/SEBI directives, and exposure of snapshots if leaked.',
+    remediation:
+      'Enable encryption at rest using cloud-managed or customer-managed KMS keys.',
+    safeExample: `storage_encrypted = true\nkms_key_id        = aws_kms_key.prod.arn`,
+    fileExtensions: ['.tf', '.tfvars', '.yaml', '.yml'],
+    match: regexLineMatcher(/\b(?:storage_encrypted|encrypted)\s*[:=]\s*false\b/i),
+  },
+  // =========================================================================
+  // INFRASTRUCTURE FILES (DOCKER, TERRAFORM, KUBERNETES)
+  // =========================================================================
+  {
+    id: 'INF-001',
+    title: 'Dockerfile runs container as root (missing non-root USER)',
+    category: 'security',
+    severity: 'medium',
+    cweOrPattern: 'CWE-250 (Container Hardening)',
+    summary:
+      'Dockerfiles without a USER directive run application processes as UID 0 (root), increasing container escape impact.',
+    blastRadius:
+      'A single app RCE grants root inside the container and widens lateral movement across Kubernetes nodes.',
+    remediation:
+      'Create a dedicated unprivileged user and switch to it with USER before ENTRYPOINT/CMD.',
+    safeExample: `RUN addgroup -S app && adduser -S app -G app\nUSER app\nCMD ["node", "dist/server.js"]`,
+    fileNamePatterns: [/(?:^|\/)Dockerfile(?:\.[^/]+)?$/i],
+    match: (file, lines) => {
+      const hasFrom = lines.some((l) => /^\s*FROM\s+/i.test(l));
+      const hasNonRootUser = lines.some((l) => /^\s*USER\s+(?!root\b|0\b)\S+/i.test(l));
+      if (!hasFrom || hasNonRootUser) return [];
+      const idx = lines.findIndex((l) => /^\s*FROM\s+/i.test(l));
+      return [
+        {
+          line: idx >= 0 ? idx + 1 : 1,
+          column: 1,
+          snippet: (lines[idx] ?? file.path).trim().slice(0, 140),
+          detail: 'No non-root USER directive found in Dockerfile',
+        },
+      ];
+    },
+  },
+  {
+    id: 'INF-002',
+    title: 'Container image uses mutable :latest tag',
+    category: 'disruption',
+    severity: 'medium',
+    cweOrPattern: 'Supply Chain & Rollout Drift',
+    summary:
+      'Referencing :latest in Dockerfiles or Kubernetes manifests breaks reproducible builds and can silently pull breaking or compromised upstream images.',
+    blastRadius:
+      'Unexpected production outages on pod restarts and unverified upstream code entering production.',
+    remediation:
+      'Pin base and deployment images to a specific version tag or immutable SHA-256 digest.',
+    safeExample: `FROM node:22.14-alpine3.20@sha256:<digest>`,
+    fileNamePatterns: [/(?:^|\/)Dockerfile(?:\.[^/]+)?$/i, /\.ya?ml$/i],
+    match: regexLineMatcher(/^\s*(?:FROM|image:)\s+\S+:latest(?:\s|$)/i),
+  },
+  {
+    id: 'INF-003',
+    title: 'Open firewall rule (0.0.0.0/0) on admin/database port',
+    category: 'security',
+    severity: 'critical',
+    cweOrPattern: 'CWE-284 (Network Exposure)',
+    summary:
+      'Security groups allowing 0.0.0.0/0 ingress alongside SSH (22), RDP (3389), Postgres (5432), MySQL (3306), Redis (6379), or MongoDB (27017) expose infrastructure to the whole internet.',
+    blastRadius:
+      'Automated brute-force attacks, ransomware, and direct database compromise within minutes of deployment.',
+    remediation:
+      'Restrict admin and database ingress strictly to private VPC CIDRs, bastion hosts, or corporate VPN IPs.',
+    safeExample: `cidr_blocks = ["10.0.0.0/16"] # Internal VPC only`,
+    fileExtensions: ['.tf', '.tfvars', '.yaml', '.yml'],
+    match: regexLineMatcher(/0\.0\.0\.0\/0/, {
+      requireFileContent: /\b(?:from_port|to_port|port|containerPort)\s*[:=]\s*(?:22|3389|5432|3306|6379|27017)\b/i,
+      excludeLine: /egress|0\.0\.0\.0\/0\s*#\s*allow-public-web/i,
+    }),
+  },
+  // =========================================================================
+  // MOBILE APP SECURITY RULES (ANDROID & iOS)
+  // =========================================================================
+  {
+    id: 'MOB-001',
+    title: 'Insecure AndroidManifest flag (debuggable, backup, or cleartext)',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-489 / CWE-319 (Android)',
+    summary:
+      'Enabling android:debuggable="true", android:allowBackup="true", or android:usesCleartextTraffic="true" exposes app memory, backups, or plaintext network traffic.',
+    blastRadius:
+      'Extraction of stored tokens/PII via adb backup or interception of mobile API calls on public Wi-Fi.',
+    remediation:
+      'Set android:debuggable="false", android:allowBackup="false", and android:usesCleartextTraffic="false" for release builds.',
+    safeExample: `<application\n  android:debuggable="false"\n  android:allowBackup="false"\n  android:usesCleartextTraffic="false">`,
+    fileNamePatterns: [/AndroidManifest\.xml$/i],
+    match: regexLineMatcher(/android:(?:debuggable|allowBackup|usesCleartextTraffic)\s*=\s*"true"/i),
+  },
+  {
+    id: 'MOB-002',
+    title: 'iOS App Transport Security (ATS) globally disabled',
+    category: 'security',
+    severity: 'high',
+    cweOrPattern: 'CWE-319 (iOS ATS)',
+    summary:
+      'NSAllowsArbitraryLoads allows the iOS app to send sensitive requests over unencrypted HTTP.',
+    blastRadius:
+      'Session hijacking and man-in-the-middle interception on untrusted mobile networks.',
+    remediation:
+      'Remove NSAllowsArbitraryLoads or scope temporary exceptions strictly to a single legacy non-sensitive domain.',
+    safeExample: `<key>NSAppTransportSecurity</key>\n<dict>\n  <key>NSAllowsArbitraryLoads</key>\n  <false/>\n</dict>`,
+    fileNamePatterns: [/Info\.plist$/i],
+    match: (file, lines) => {
+      const results: RuleMatch[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (/NSAllowsArbitraryLoads/i.test(lines[i])) {
+          const next = lines[i + 1] ?? '';
+          if (/<true\s*\/>/i.test(lines[i]) || /<true\s*\/>/i.test(next)) {
+            results.push({
+              line: i + 1,
+              column: 1,
+              snippet: `${lines[i].trim()} ${next.trim()}`.trim().slice(0, 140),
+              detail: 'iOS Info.plist disables HTTPS enforcement via NSAllowsArbitraryLoads',
+            });
+          }
+        }
+      }
+      return results;
+    },
+  },
+  // =========================================================================
+  // AUDIT & ACCESS LOGGING CHECK
+  // =========================================================================
+  {
+    id: 'LOG-001',
+    title: 'Auth or API handler lacks structured access/security logging',
+    category: 'security',
+    severity: 'medium',
+    cweOrPattern: 'CWE-778 (Insufficient Logging)',
+    summary:
+      'Controller, route, or authentication files without structured logging hinder breach forensics and fail CERT-In / DPDP audit-trail expectations.',
+    blastRadius:
+      'Teams cannot detect brute-force attacks, unauthorized record access, or reconstruct incidents for regulators within the required 6-hour CERT-In reporting window.',
+    remediation:
+      'Add structured audit logging (without passwords/tokens) for login attempts, permission failures, and data exports/mutations.',
+    safeExample: `logger.info({ event: 'auth.login.succeeded', userId: user.id, ip: req.ip }, 'User signed in');`,
+    fileExtensions: ['.ts', '.js', '.java', '.cs', '.php', '.py'],
+    match: (file, lines) => {
+      const isHandlerFile = /(?:auth|login|controller|route|handler|api\/|views\.py|security)/i.test(file.path);
+      const isTestOrUi = /(?:\.test\.|\.spec\.|components\/|__tests__|migrations\/)/i.test(file.path);
+      if (!isHandlerFile || isTestOrUi || lines.length < 15) return [];
+      const hasHandlerLogic = /(?:app\.(?:post|put|delete)|router\.(?:post|put|delete)|@PostMapping|@HttpPost|def\s+login|function\s+login|password|token)/i.test(file.content);
+      const hasLogging = /\b(?:logger\.|logging\.|log\.(?:info|warn|error|debug)|log4j|ILogger|_logger|error_log|winston|pino|morgan|Serilog|Monolog|auditLog)/i.test(file.content);
+      if (!hasHandlerLogic || hasLogging) return [];
+      return [
+        {
+          line: 1,
+          column: 1,
+          snippet: file.path,
+          detail: 'Handler/auth file contains no structured access or security event logger calls',
+        },
+      ];
+    },
+  },
 ];
 
-export const RULE_PACK_VERSION = '2026.12.3';
+export const RULE_PACK_VERSION = '2026.12.4';
 
 const MAX_CUSTOM_PATTERN_LENGTH = 240;
 

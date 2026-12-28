@@ -99,7 +99,55 @@ export function mapRuleCodeToFrameworks(code?: string): FrameworkMapping {
     };
   }
 
-  if (c.startsWith('SEC-')) {
+  if (c.startsWith('LOG-')) {
+    return {
+      dpdpRule6: 'Rule 6(1)(e) — Access logs, monitoring & breach detection',
+      certIn: 'CERT-In 2022 — Mandatory 180-day ICT log retention',
+      rbi: 'RBI CSF — Comprehensive audit trails & SIEM visibility',
+      sebi: 'SEBI CSCRF — DE.AE / Logging & monitoring',
+      nist: 'NIST CSF 2.0 DE.CM-03 / AU-2',
+      soc2: 'CC7.2 (System monitoring & logging)',
+      dora: 'DORA Art. 10 (Detection & ICT event logging)',
+    };
+  }
+
+  if (c.startsWith('DEP-')) {
+    return {
+      dpdpRule6: 'Rule 6(1)(c/f) — Patched components & supply chain hygiene',
+      certIn: 'CERT-In 2022 — Vulnerability management & patching',
+      rbi: 'RBI CSF — Third-party library & patch governance',
+      sebi: 'SEBI CSCRF — GV.SC / SBOM & dependency checks',
+      nist: 'NIST SSDF PW.4 / RV.1 (SBOM)',
+      soc2: 'CC7.1 / CC8.1 (Vulnerability & patch management)',
+      dora: 'DORA Art. 9(4) & Art. 28 (ICT supply chain)',
+    };
+  }
+
+  if (c.startsWith('CLD-') || c.startsWith('INF-')) {
+    return {
+      dpdpRule6: 'Rule 6(1)(a–c) — Infrastructure access control & encryption',
+      certIn: 'CERT-In 2022 — Cloud & server hardening',
+      rbi: 'RBI CSF — Cloud security & network segmentation',
+      sebi: 'SEBI CSCRF — PR.AC / PR.DS (Cloud baseline)',
+      nist: 'NIST CSF 2.0 PR.PS-01 / CIS Benchmarks',
+      soc2: 'CC6.1 / CC6.6 (Infrastructure protection)',
+      dora: 'DORA Art. 9 (Network & cloud protection)',
+    };
+  }
+
+  if (c.startsWith('MOB-')) {
+    return {
+      dpdpRule6: 'Rule 6(1)(a–c) — Mobile endpoint data protection',
+      certIn: 'CERT-In 2022 — Mobile application security',
+      rbi: 'RBI CSF — Digital/mobile channel security',
+      sebi: 'SEBI CSCRF — PR.DS-02 (Mobile transport)',
+      nist: 'OWASP MASVS-STORAGE / MASVS-NETWORK',
+      soc2: 'CC6.7 (Data protection in transit & at rest)',
+      dora: 'DORA Art. 9(2) (End-user channel security)',
+    };
+  }
+
+  if (c.startsWith('LANG-') || c.startsWith('SEC-')) {
     return {
       dpdpRule6: 'Rule 6(1)(a–c) — Prevent personal data breach',
       certIn: 'CERT-In 2022 — Secure coding & credential hygiene',
@@ -108,6 +156,18 @@ export function mapRuleCodeToFrameworks(code?: string): FrameworkMapping {
       nist: 'NIST SSDF PW.5 / PW.7',
       soc2: 'CC6.1 / CC7.1 (Vulnerability prevention)',
       dora: 'DORA Art. 9 (Protection & Prevention)',
+    };
+  }
+
+  if (c.startsWith('WEB-EXP') || c.startsWith('WEB-SRV')) {
+    return {
+      dpdpRule6: 'Rule 6(1)(c/e) — Minimize exposed surface & patch servers',
+      certIn: 'CERT-In 2022 — Patching & exposure reduction',
+      rbi: 'RBI CSF — Perimeter hardening & vulnerability closure',
+      sebi: 'SEBI CSCRF — ID.RA / PR.PS',
+      nist: 'NIST CSF 2.0 ID.RA-01',
+      soc2: 'CC6.6 / CC7.1',
+      dora: 'DORA Art. 9(4)(c)',
     };
   }
 

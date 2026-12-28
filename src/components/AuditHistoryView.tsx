@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Download, FolderOpen, History, Search, Trash2 } from 'lucide-react';
+import { sha256Hex } from '../engine/enterprise';
+import { RULE_PACK_VERSION } from '../engine/rules';
 import {
   exportAuditMarkdown,
   exportHistoryCsv,
@@ -42,6 +44,23 @@ export function AuditHistoryView({
       );
     });
   }, [history, searchQuery, verdictFilter]);
+
+  async function handleExportEvidenceBundle() {
+    const core = JSON.stringify(
+      {
+        schemaVersion: '1.13.0',
+        tool: 'Comply OS Compliance Evidence Bundle',
+        rulepackVersion: RULE_PACK_VERSION,
+        exportedAt: new Date().toISOString(),
+        records: history.map(({ report: _r, rollout: _d, ...meta }) => meta),
+      },
+      null,
+      2
+    );
+    const digest = await sha256Hex(core);
+    const bundle = JSON.stringify({ sha256: digest, payload: JSON.parse(core) }, null, 2);
+    triggerLocalDownload('comply-os-evidence-bundle.json', bundle, 'application/json');
+  }
 
   function handleExportJson() {
     const payload = JSON.stringify(
@@ -99,6 +118,14 @@ export function AuditHistoryView({
                 <Download className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
                 Export JSON
               </button>
+              <button
+                type="button"
+                onClick={() => void handleExportEvidenceBundle()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Evidence Bundle (SHA-256)
+              </button>
               {confirmClear ? (
                 <div className="inline-flex items-center gap-1.5">
                   <button
@@ -132,6 +159,56 @@ export function AuditHistoryView({
             </div>
           )}
         </div>
+
+        {/* Inline SVG Findings Trend Chart across dated reports */}
+        {history.length >= 2 && (() => {
+          const ordered = [...history].slice(0, 12).reverse();
+          const maxVal = Math.max(
+            1,
+            ...ordered.map((r) => r.criticalCount + r.highCount + r.mediumCount + r.lowCount)
+          );
+          const w = 640;
+          const h = 110;
+          const pad = 16;
+          const step = ordered.length > 1 ? (w - pad * 2) / (ordered.length - 1) : 0;
+          const pt = (val: number, idx: number) =>
+            `${(pad + idx * step).toFixed(1)},${(h - pad - (val / maxVal) * (h - pad * 2)).toFixed(1)}`;
+          const totalPts = ordered
+            .map((r, i) => pt(r.criticalCount + r.highCount + r.mediumCount + r.lowCount, i))
+            .join(' ');
+          const chPts = ordered
+            .map((r, i) => pt(r.criticalCount + r.highCount, i))
+            .join(' ');
+          return (
+            <div className="px-6 py-4 bg-white border-b border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold text-slate-800">
+                  Findings Trend Over Time ({ordered.length} runs)
+                </span>
+                <div className="flex items-center gap-4 text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#1D4ED8]" aria-hidden="true" />
+                    Total Findings
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#DC2626]" aria-hidden="true" />
+                    Critical + High
+                  </span>
+                </div>
+              </div>
+              <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-24 overflow-visible" role="img" aria-label="Findings trend over time">
+                <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="#E2E8F0" strokeWidth="1" />
+                <polyline fill="none" stroke="#1D4ED8" strokeWidth="2.5" strokeLinejoin="round" points={totalPts} />
+                <polyline fill="none" stroke="#DC2626" strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" points={chPts} />
+                {ordered.map((r, i) => {
+                  const total = r.criticalCount + r.highCount + r.mediumCount + r.lowCount;
+                  const [cx, cy] = pt(total, i).split(',');
+                  return <circle key={r.id} cx={cx} cy={cy} r="3.5" fill="#1D4ED8" />;
+                })}
+              </svg>
+            </div>
+          );
+        })()}
 
         {history.length > 0 && (
           <div className="px-4 sm:px-6 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

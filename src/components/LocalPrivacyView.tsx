@@ -1,6 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, HardDrive, Lock, ShieldCheck, Terminal, Trash2, Upload } from 'lucide-react';
-import { BUILTIN_RULES } from '../engine/rules';
+import { BUILTIN_RULES, RULE_PACK_VERSION } from '../engine/rules';
+import {
+  generateGitHistorySecretScript,
+  generateVendorAuditRequestMessage,
+  sha256Hex,
+} from '../engine/enterprise';
 import type { AuditPolicy, SuppressionEntry } from '../engine/types';
 import {
   generateGitHubActionsYaml,
@@ -439,6 +444,117 @@ export function LocalPrivacyView({
               <code>{policyJson}</code>
             </pre>
           </div>
+        </div>
+      </section>
+
+      {/* Vendor Mode, Git History Secret Scanner & Air-Gapped Rulepack Updates */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 flex flex-col justify-between">
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-semibold text-slate-900">Vendor Mode (No Code Shared)</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Ask your software vendor to run Comply OS inside their own network and send back the SHA-256 checksummed JSON report — zero source code leaves the vendor.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => copyText(generateVendorAuditRequestMessage(), 'script')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              Copy Vendor Request
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerLocalDownload(
+                  'comply-os-vendor-request.txt',
+                  generateVendorAuditRequestMessage(),
+                  'text/plain'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Download .txt
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 flex flex-col justify-between">
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-semibold text-slate-900">Secrets in Git History</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Find API keys, tokens, and private keys committed earlier and later deleted using our zero-dependency local scanner (<code className="font-mono">git log --all -p</code>).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                triggerLocalDownload(
+                  'comply-os-git-history.mjs',
+                  generateGitHistorySecretScript(),
+                  'text/javascript'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-md whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Download .mjs
+            </button>
+            <button
+              type="button"
+              onClick={() => copyText('node comply-os-git-history.mjs > git-history-secrets.json', 'script')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+            >
+              <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+              Copy Run Command
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 flex flex-col justify-between">
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-semibold text-slate-900">Offline Rulepack Bundle</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Export Rulepack <code className="font-mono">{RULE_PACK_VERSION}</code> ({BUILTIN_RULES.length} rules) + your policy with a SHA-256 integrity hash for air-gapped servers via approved USB/artifact transfer.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const core = JSON.stringify(
+                {
+                  schemaVersion: '1.13.0',
+                  rulepackVersion: RULE_PACK_VERSION,
+                  exportedAt: new Date().toISOString(),
+                  totalRules: BUILTIN_RULES.length,
+                  rules: BUILTIN_RULES.map((r) => ({
+                    id: r.id,
+                    title: r.title,
+                    category: r.category,
+                    severity: r.severity,
+                    cweOrPattern: r.cweOrPattern,
+                  })),
+                  policy,
+                },
+                null,
+                2
+              );
+              const digest = await sha256Hex(core);
+              triggerLocalDownload(
+                `comply-os-rulepack-${RULE_PACK_VERSION}.json`,
+                JSON.stringify({ sha256: digest, payload: JSON.parse(core) }, null, 2),
+                'application/json'
+              );
+            }}
+            className="self-start inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-md whitespace-nowrap"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Export Rulepack (SHA-256)
+          </button>
         </div>
       </section>
     </div>

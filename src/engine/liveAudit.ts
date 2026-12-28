@@ -202,6 +202,11 @@ export function generateWebsiteCurlCommand(targetUrl: string): string {
   return `curl -sSIL --max-redirs 5 "${safe}"`;
 }
 
+export interface ExposedPathHit {
+  path: string;
+  status: number;
+}
+
 export interface LiveWebsiteSnapshotPayload {
   tool: string;
   mode?: string;
@@ -213,6 +218,20 @@ export interface LiveWebsiteSnapshotPayload {
   securityTxt: string;
   robotsTxt: string;
   dns?: EmailDnsInfo | null;
+  exposedPaths?: ExposedPathHit[];
+}
+
+function parseExposedPathsPayload(raw: unknown): ExposedPathHit[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ExposedPathHit[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.path === 'string' && typeof obj.status === 'number') {
+      out.push({ path: obj.path, status: obj.status });
+    }
+  }
+  return out;
 }
 
 function parseEmailDnsPayload(raw: unknown): EmailDnsInfo | null {
@@ -249,7 +268,7 @@ export async function runLiveWebsiteAudit(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: checked.url }),
-      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(18000) : undefined,
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(20000) : undefined,
     });
     const text = await res.text();
     let parsed: Record<string, unknown> | null = null;
@@ -287,6 +306,7 @@ export async function runLiveWebsiteAudit(
       securityTxt: typeof parsed.securityTxt === 'string' ? parsed.securityTxt : '',
       robotsTxt: typeof parsed.robotsTxt === 'string' ? parsed.robotsTxt : '',
       dns: parseEmailDnsPayload(parsed.dns),
+      exposedPaths: parseExposedPathsPayload(parsed.exposedPaths),
     };
     return {
       ok: true,
@@ -452,6 +472,7 @@ export function auditWebsiteSnapshot(input: {
   securityTxt?: string;
   robotsTxt?: string;
   dns?: EmailDnsInfo | null;
+  exposedPaths?: ExposedPathHit[];
 }): WebsiteAuditResult {
   const checkedUrl = validateAuditUrl(input.targetUrl);
   const url = checkedUrl.valid ? checkedUrl.url : input.targetUrl.trim();
@@ -464,6 +485,7 @@ export function auditWebsiteSnapshot(input: {
   let effectiveSecurityTxt = input.securityTxt?.trim() || '';
   let effectiveRobotsTxt = input.robotsTxt?.trim() || '';
   let effectiveDns: EmailDnsInfo | null = input.dns ?? null;
+  let effectiveExposedPaths: ExposedPathHit[] = input.exposedPaths ?? [];
 
   // Allow directly pasting JSON output from comply-os-web-audit.mjs or /api/website-audit.php
   if (effectiveRaw.startsWith('{')) {
@@ -486,6 +508,9 @@ export function auditWebsiteSnapshot(input: {
       }
       if (!effectiveDns && parsed.dns) {
         effectiveDns = parseEmailDnsPayload(parsed.dns);
+      }
+      if (effectiveExposedPaths.length === 0 && parsed.exposedPaths) {
+        effectiveExposedPaths = parseExposedPathsPayload(parsed.exposedPaths);
       }
     } catch {
       // Treat as raw headers text if not valid JSON
@@ -807,6 +832,41 @@ export function auditWebsiteSnapshot(input: {
         fixCommand: `${dnsDomain}. CAA 0 issue "letsencrypt.org"`,
       });
     }
+  }
+
+  // Exposed sensitive/admin paths (read-only HEAD status codes with SPA canary guard)
+  for (const hit of effectiveExposedPaths) {
+    const isCriticalPath = hit.path === '/.env' || hit.path === '/.git/HEAD';
+    findings.push({
+      id: `web-exposed-${hit.path.replace(/[^a-z0-9]/gi, '-')}`,
+      code: 'WEB-EXP-001',
+      source: 'discovery',
+      severity: isCriticalPath && hit.status === 200 ? 'critical' : hit.status === 200 ? 'high' : 'low',
+      title: `Sensitive path reachable: ${hit.path} (HTTP ${hit.status})`,
+      observed: `${url}${hit.path} returned HTTP ${hit.status}`,
+      impact: isCriticalPath
+        ? 'Exposed .env or .git metadata can leak database passwords, API keys, and full source code.'
+        : 'Publicly exposed admin/diagnostic paths expand the brute-force and exploit attack surface.',
+      remediation: isCriticalPath
+        ? 'Block access to dotfiles immediately in web server config and rotate any exposed credentials.'
+        : 'Restrict admin/debug pages behind VPN, IP allowlist, or SSO, or remove phpinfo.php from production.',
+      fixCommand: 'location ~ /\\.(env|git) { deny all; return 404; }',
+    });
+  }
+
+  // Outdated server software version check (beyond generic version banner disclosure)
+  const serverVersionMatch = /\b(Apache\/2\.[02]|nginx\/1\.(?:1[0-8]|[0-9])\b|PHP\/(?:5|7)\.|IIS\/[678]\.)/i.exec(finalHeaderBlock);
+  if (serverVersionMatch) {
+    findings.push({
+      id: 'web-outdated-server',
+      code: 'WEB-SRV-001',
+      source: 'headers',
+      severity: 'high',
+      title: `Outdated / EOL server software banner detected (${serverVersionMatch[1]})`,
+      observed: serverVersionMatch[1],
+      impact: 'End-of-life web server or PHP branches no longer receive security patches and are targeted by automated exploits.',
+      remediation: 'Upgrade to a currently supported LTS release (e.g., nginx 1.26+, Apache 2.4.x, PHP 8.2/8.3+) and hide version banners.',
+    });
   }
 
   const { bySeverity, score, grade } = summarizeFindings(findings);

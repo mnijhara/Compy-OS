@@ -27,7 +27,7 @@ import VAULT_IMG from '../assets/images/card_local_vault_1797312105212.jpg';
 
 interface LandingPageProps {
   onLaunchConsole: (
-    initialTab?: 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy'
+    initialTab?: 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy' | 'trust'
   ) => void;
   onScanFolder: () => void;
   onAuditWebsite: (url: string) => void;
@@ -1199,6 +1199,13 @@ export function LandingPage({
                 className="hover:text-[#1D4ED8] transition-colors"
               >
                 Local CLI &amp; Privacy
+              </button>
+              <button
+                type="button"
+                onClick={() => onLaunchConsole('trust')}
+                className="hover:text-[#1D4ED8] transition-colors font-medium text-slate-700"
+              >
+                Trust, India &amp; Pricing
               </button>
               <a
                 href="https://github.com/mnijhara/Compy-OS"
