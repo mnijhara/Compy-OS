@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   GitBranch,
@@ -25,6 +26,7 @@ import {
   auditGitHubRepoJson,
   auditWebsiteSnapshot,
   auditWorkspaceWorkflows,
+  buildExecutiveAuditSummary,
   exportGitHubAuditJson,
   exportGitHubAuditMarkdown,
   exportUnifiedInfoSecDossierMarkdown,
@@ -38,6 +40,7 @@ import {
   runLiveWebsiteAudit,
   scoreToGrade,
   validateAuditUrl,
+  type ExecutiveAuditSummary,
   type ExternalFinding,
   type GitHubAuditResult,
   type SecurityGrade,
@@ -264,15 +267,114 @@ export function ExternalAuditView({
     ].join('\n');
   }
 
+  function verdictBadgeClasses(label: ExecutiveAuditSummary['verdictLabel']): string {
+    if (label === 'Strong Posture') return 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]';
+    if (label === 'Good Baseline') return 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]';
+    if (label === 'Needs Hardening') return 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]';
+    return 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]';
+  }
+
+  function renderSummaryCard(params: {
+    id?: string;
+    subject: 'website' | 'repository';
+    title: string;
+    subtitle: string;
+    grade: SecurityGrade;
+    score: number;
+    bySeverity: Record<FindingSeverity, number>;
+    findings: ExternalFinding[];
+    passedChecks: string[];
+  }) {
+    const summary = buildExecutiveAuditSummary({
+      subject: params.subject,
+      score: params.score,
+      bySeverity: params.bySeverity,
+      findings: params.findings,
+    });
+
+    return (
+      <div
+        id={params.id}
+        className="scroll-mt-20 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+      >
+        {/* Result Header */}
+        <div className="p-4 sm:p-5 flex items-start gap-3.5 sm:gap-4">
+          <div
+            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl border shrink-0 flex flex-col items-center justify-center font-display ${gradeBadgeClasses(params.grade)}`}
+          >
+            <span className="text-xl sm:text-2xl font-bold leading-none">{params.grade}</span>
+            <span className="text-[10px] font-mono tabular-nums mt-0.5">{params.score}/100</span>
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                {params.title}
+              </h2>
+              <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border whitespace-nowrap ${verdictBadgeClasses(summary.verdictLabel)}`}>
+                {summary.verdictLabel}
+              </span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed">{summary.headline}</p>
+            <p className="text-[11px] font-mono text-slate-500 truncate">{params.subtitle}</p>
+          </div>
+        </div>
+
+        {/* Clean Severity Chips */}
+        <div className="px-4 sm:px-5 pb-3.5 flex flex-wrap gap-1.5 text-[11px] font-medium tabular-nums">
+          <span className={`px-2 py-0.5 rounded-md border ${params.bySeverity.critical > 0 ? 'text-[#DC2626] bg-[#FFF5F5] border-[#FECACA]' : 'text-slate-500 bg-slate-50 border-slate-200'}`}>
+            Critical: {params.bySeverity.critical}
+          </span>
+          <span className={`px-2 py-0.5 rounded-md border ${params.bySeverity.high > 0 ? 'text-[#C2410C] bg-[#FFF7ED] border-[#FED7AA]' : 'text-slate-500 bg-slate-50 border-slate-200'}`}>
+            High: {params.bySeverity.high}
+          </span>
+          <span className={`px-2 py-0.5 rounded-md border ${params.bySeverity.medium > 0 ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A]' : 'text-slate-500 bg-slate-50 border-slate-200'}`}>
+            Medium: {params.bySeverity.medium}
+          </span>
+          <span className={`px-2 py-0.5 rounded-md border ${params.bySeverity.low > 0 ? 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]' : 'text-slate-500 bg-slate-50 border-slate-200'}`}>
+            Low: {params.bySeverity.low}
+          </span>
+          <span className="px-2 py-0.5 rounded-md border text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]">
+            Passed: {params.passedChecks.length}
+          </span>
+        </div>
+
+        {/* Top 3 Priority Fixes */}
+        {summary.topPriorities.length > 0 && (
+          <div className="px-4 sm:px-5 py-3 bg-slate-50/80 border-t border-slate-100 space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Top things to fix first
+            </p>
+            <ul className="space-y-1 text-xs text-slate-800">
+              {summary.topPriorities.map((item, idx) => (
+                <li key={item.id} className="flex items-start gap-2">
+                  <span className="font-mono text-[11px] font-semibold text-slate-400 shrink-0">
+                    {idx + 1}.
+                  </span>
+                  <span className="min-w-0">
+                    <span className="font-medium">{item.title}</span>{' '}
+                    <span className="text-[11px] text-slate-500">({item.severity})</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function renderFindingsList(findings: ExternalFinding[], targetLabel: string) {
     if (findings.length === 0) {
       return (
-        <div className="p-6 bg-[#ECFDF5]/70 border border-[#A7F3D0] rounded-lg flex items-center gap-2.5 text-xs text-[#047857]">
+        <div className="p-5 bg-[#ECFDF5]/70 border border-[#A7F3D0] rounded-xl flex items-center gap-2.5 text-xs text-[#047857]">
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>No security or hardening issues detected in this audit snapshot.</span>
+          <span>No security or hardening issues detected in this audit.</span>
         </div>
       );
     }
+
+    const counts: Record<FindingSeverity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
+    for (const f of findings) counts[f.severity]++;
 
     const q = findingQuery.trim().toLowerCase();
     const filtered = findings.filter((f) => {
@@ -287,61 +389,116 @@ export function ExternalAuditView({
     });
 
     return (
-      <div className="space-y-3">
-        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <h3 className="text-xs font-semibold text-slate-800">
+            All Findings ({findings.length}) <span className="font-normal text-slate-500">· tap any item for fix</span>
+          </h3>
+        </div>
+
+        <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="relative flex-1 max-w-sm">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="search"
               value={findingQuery}
               onChange={(e) => setFindingQuery(e.target.value)}
-              placeholder="Filter code, title, or observed..."
+              placeholder="Search findings..."
               aria-label="Filter external audit findings"
               className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
             />
           </div>
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter findings by severity">
-            {(['all', 'critical', 'high', 'medium', 'low'] as const).map((sev) => (
-              <button
-                key={sev}
-                type="button"
-                onClick={() => setSeverityFilter(sev)}
-                className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
-                  severityFilter === sev
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {sev === 'all' ? `All (${findings.length})` : sev.charAt(0).toUpperCase() + sev.slice(1)}
-              </button>
-            ))}
+            {(['all', 'critical', 'high', 'medium', 'low'] as const).map((sev) => {
+              const count = sev === 'all' ? findings.length : counts[sev];
+              if (sev !== 'all' && count === 0) return null;
+              return (
+                <button
+                  key={sev}
+                  type="button"
+                  onClick={() => setSeverityFilter(sev)}
+                  className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors ${
+                    severityFilter === sev
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {sev === 'all' ? `All (${count})` : `${sev.charAt(0).toUpperCase() + sev.slice(1)} (${count})`}
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {filtered.length === 0 ? (
-          <div className="p-5 bg-white border border-dashed border-slate-300 rounded-lg text-center text-xs text-slate-600">
-            No findings match your current filter.
+          <div className="p-4 bg-white border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-600">
+            No findings match your filter.
           </div>
         ) : (
-          <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden bg-white">
+          <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
             {filtered.map((f) => (
-              <div key={f.id} className="p-4 space-y-2 text-xs hover:bg-slate-50/70 transition-colors">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <SeverityText severity={f.severity} />
-                    {f.code && (
-                      <span className="px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] rounded">
-                        {f.code}
-                      </span>
-                    )}
-                    <span className="text-slate-300" aria-hidden="true">/</span>
-                    <span className="font-semibold text-slate-900">{f.title}</span>
+              <details key={f.id} className="group text-xs">
+                <summary className="px-3.5 py-3 flex items-center justify-between gap-2.5 cursor-pointer list-none hover:bg-slate-50/70 transition-colors">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <SeverityText severity={f.severity} />
+                      {f.code && (
+                        <span className="px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E40AF] bg-[#EFF6FF] border border-[#BFDBFE] rounded">
+                          {f.code}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-medium text-slate-900 leading-snug">{f.title}</p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <ChevronDown
+                    className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+
+                <div className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-slate-100 bg-slate-50/40">
+                  <p className="text-slate-700 leading-relaxed">
+                    <strong className="font-semibold text-slate-900">Fix:</strong> {f.remediation}
+                  </p>
+                  <p className="text-slate-600 leading-relaxed">
+                    <strong className="font-medium text-slate-800">Why it matters:</strong> {f.impact}
+                  </p>
+                  <p className="text-slate-600 leading-relaxed">
+                    <strong className="font-medium text-slate-800">Observed:</strong>{' '}
+                    <code className="font-mono text-[11px] break-all">{redactSecrets(f.observed)}</code>
+                  </p>
+                  {f.fixCommand && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-white border border-slate-200 rounded-md">
+                      <code className="font-mono text-[11px] text-slate-800 whitespace-pre-wrap break-all">
+                        {f.fixCommand}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => copyWithFeedback(`fix-${f.id}`, f.fixCommand!)}
+                        className="no-print inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start sm:self-center"
+                      >
+                        {copiedKey === `fix-${f.id}` ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                  <div className="no-print pt-1 flex items-center justify-between gap-2">
+                    <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100 rounded">
+                      {f.source}
+                    </span>
                     <button
                       type="button"
                       onClick={() => copyWithFeedback(`ticket-${f.id}`, buildExternalTicket(f, targetLabel))}
-                      className="no-print inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] bg-white border border-slate-200 hover:bg-[#EFF6FF] rounded whitespace-nowrap"
                     >
                       {copiedKey === `ticket-${f.id}` ? (
                         <>
@@ -355,46 +512,9 @@ export function ExternalAuditView({
                         </>
                       )}
                     </button>
-                    <span className="px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-slate-600 bg-slate-100 rounded">
-                      {f.source}
-                    </span>
                   </div>
                 </div>
-                <p className="text-slate-600 leading-relaxed">
-                  <strong className="font-medium text-slate-800">Observed:</strong>{' '}
-                  <code className="font-mono text-[11px] break-all">{redactSecrets(f.observed)}</code>
-                </p>
-                <p className="text-slate-600 leading-relaxed">
-                  <strong className="font-medium text-slate-800">Impact:</strong> {f.impact}
-                </p>
-                <p className="text-slate-700 leading-relaxed">
-                  <strong className="font-medium text-slate-900">Fix:</strong> {f.remediation}
-                </p>
-                {f.fixCommand && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-md">
-                    <code className="font-mono text-[11px] text-slate-800 whitespace-pre-wrap break-all">
-                      {f.fixCommand}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => copyWithFeedback(`fix-${f.id}`, f.fixCommand!)}
-                      className="no-print inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] whitespace-nowrap shrink-0 self-start sm:self-center"
-                    >
-                      {copiedKey === `fix-${f.id}` ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
-                          Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </div>
+              </details>
             ))}
           </div>
         )}
@@ -648,45 +768,38 @@ export function ExternalAuditView({
 
           {/* Graded Results FIRST — Immediately Visible Above the Fold */}
           <section className="space-y-4">
-            {/* Grade KPI Card */}
-            <div
-              id="web-report-card"
-              className="scroll-mt-20 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div
-                  className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl border shrink-0 flex flex-col items-center justify-center font-display ${gradeBadgeClasses(webResult.grade)}`}
-                >
-                  <span className="text-xl sm:text-2xl font-bold leading-none">{webResult.grade}</span>
-                  <span className="text-[10px] font-mono tabular-nums mt-0.5">{webResult.score}/100</span>
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-sm sm:text-base font-semibold text-slate-900 truncate">{webResult.hostname}</h2>
-                  <p className="text-xs text-slate-600 tabular-nums mt-0.5">
-                    {webResult.findings.length} finding(s) · {webResult.headerResult.parsedHeaderCount} headers · {webResult.passedChecks.length} passed
-                  </p>
-                  {webResult.statusChain.length > 0 && (
-                    <p className="mt-1 font-mono text-[11px] text-slate-500 break-all">
-                      Chain: {webResult.statusChain.join(' → ')}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-3 text-[11px] font-mono tabular-nums">
-                <span className="text-[#DC2626] font-semibold">C:{webResult.bySeverity.critical}</span>
-                <span className="text-[#C2410C] font-semibold">H:{webResult.bySeverity.high}</span>
-                <span className="text-[#B45309] font-semibold">M:{webResult.bySeverity.medium}</span>
-                <span className="text-[#1D4ED8] font-semibold">L:{webResult.bySeverity.low}</span>
-              </div>
-            </div>
+            {renderSummaryCard({
+              id: 'web-report-card',
+              subject: 'website',
+              title: webResult.hostname,
+              subtitle: [
+                `${webResult.headerResult.parsedHeaderCount} headers inspected`,
+                ...(webResult.statusChain.length > 0 ? [`Chain: ${webResult.statusChain.join(' → ')}`] : []),
+              ].join(' · '),
+              grade: webResult.grade,
+              score: webResult.score,
+              bySeverity: webResult.bySeverity,
+              findings: webResult.findings,
+              passedChecks: webResult.passedChecks,
+            })}
 
             {renderFindingsList(webResult.findings, webResult.hostname)}
 
             {webResult.passedChecks.length > 0 && (
-              <div className="p-3.5 bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-lg text-xs text-slate-700">
-                <strong className="text-[#047857] font-semibold">Passed Checks ({webResult.passedChecks.length}):</strong>{' '}
-                {webResult.passedChecks.join(' · ')}
-              </div>
+              <details className="bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
+                <summary className="px-4 py-2.5 font-semibold text-[#047857] cursor-pointer select-none flex items-center justify-between">
+                  <span>Passed Checks ({webResult.passedChecks.length}) — everything already working</span>
+                  <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </summary>
+                <ul className="px-4 pb-3 pt-1 space-y-1 text-slate-700 border-t border-[#A7F3D0]/60">
+                  {webResult.passedChecks.map((check) => (
+                    <li key={check} className="flex items-start gap-2">
+                      <Check className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{check}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
 
             {/* Ready-to-Apply Server Hardening Snippets */}
@@ -931,36 +1044,34 @@ export function ExternalAuditView({
               </div>
             ) : (
               <>
-                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                    <div
-                      className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl border shrink-0 flex flex-col items-center justify-center font-display ${gradeBadgeClasses(ghResult.grade)}`}
-                    >
-                      <span className="text-xl sm:text-2xl font-bold leading-none">{ghResult.grade}</span>
-                      <span className="text-[10px] font-mono tabular-nums mt-0.5">{ghResult.score}/100</span>
-                    </div>
-                    <div className="min-w-0">
-                      <h2 className="text-sm sm:text-base font-semibold text-slate-900 font-mono truncate">{ghResult.repo}</h2>
-                      <p className="text-xs text-slate-600 tabular-nums mt-0.5">
-                        {ghResult.visibility} · <code className="font-mono">{ghResult.defaultBranch}</code> · {ghResult.workflowsScanned} workflow(s)
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-3 text-[11px] font-mono tabular-nums">
-                    <span className="text-[#DC2626] font-semibold">C:{ghResult.bySeverity.critical}</span>
-                    <span className="text-[#C2410C] font-semibold">H:{ghResult.bySeverity.high}</span>
-                    <span className="text-[#B45309] font-semibold">M:{ghResult.bySeverity.medium}</span>
-                    <span className="text-[#1D4ED8] font-semibold">L:{ghResult.bySeverity.low}</span>
-                  </div>
-                </div>
+                {renderSummaryCard({
+                  subject: 'repository',
+                  title: ghResult.repo,
+                  subtitle: `${ghResult.visibility} · ${ghResult.defaultBranch} · ${ghResult.workflowsScanned} workflow(s) inspected`,
+                  grade: ghResult.grade,
+                  score: ghResult.score,
+                  bySeverity: ghResult.bySeverity,
+                  findings: ghResult.findings,
+                  passedChecks: ghResult.passedChecks,
+                })}
 
                 {renderFindingsList(ghResult.findings, ghResult.repo)}
 
                 {ghResult.passedChecks.length > 0 && (
-                  <div className="p-3.5 bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-lg text-xs text-slate-700">
-                    <strong className="text-[#047857] font-semibold">Passed Checks ({ghResult.passedChecks.length}):</strong>{' '}
-                    {ghResult.passedChecks.join(' · ')}
-                  </div>
+                  <details className="bg-[#ECFDF5]/60 border border-[#A7F3D0] rounded-xl overflow-hidden text-xs">
+                    <summary className="px-4 py-2.5 font-semibold text-[#047857] cursor-pointer select-none flex items-center justify-between">
+                      <span>Passed Checks ({ghResult.passedChecks.length}) — already enforced</span>
+                      <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </summary>
+                    <ul className="px-4 pb-3 pt-1 space-y-1 text-slate-700 border-t border-[#A7F3D0]/60">
+                      {ghResult.passedChecks.map((check) => (
+                        <li key={check} className="flex items-start gap-2">
+                          <Check className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{check}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 )}
               </>
             )}

@@ -231,3 +231,37 @@ test('runLiveWebsiteAudit handles valid response, SSRF error JSON, non-JSON fall
   assert.equal(htmlFallback.ok, false);
   if (!htmlFallback.ok) assert.equal(htmlFallback.unavailable, true);
 });
+
+test('buildExecutiveAuditSummary returns plain-English verdicts and top 3 priorities', async () => {
+  const { buildExecutiveAuditSummary } = await import('./liveAudit');
+  const good = buildExecutiveAuditSummary({
+    subject: 'website',
+    score: 80,
+    bySeverity: { critical: 0, high: 0, medium: 2, low: 4 },
+    findings: [
+      { id: '1', source: 'headers', severity: 'medium', title: 'Weak CSP', observed: 'x', impact: 'y', remediation: 'z' },
+      { id: '2', source: 'headers', severity: 'medium', title: 'No framing', observed: 'x', impact: 'y', remediation: 'z' },
+      { id: '3', source: 'headers', severity: 'low', title: 'No referrer', observed: 'x', impact: 'y', remediation: 'z' },
+      { id: '4', source: 'headers', severity: 'low', title: 'No permissions', observed: 'x', impact: 'y', remediation: 'z' },
+    ],
+  });
+  assert.equal(good.verdictLabel, 'Good Baseline');
+  assert.equal(good.topPriorities.length, 3);
+  assert.ok(good.headline.includes('4 medium/low'));
+
+  const highRisk = buildExecutiveAuditSummary({
+    subject: 'repository',
+    score: 20,
+    bySeverity: { critical: 1, high: 0, medium: 0, low: 0 },
+    findings: [{ id: 'c1', source: 'workflow', severity: 'critical', title: 'Bad trigger', observed: 'x', impact: 'y', remediation: 'z' }],
+  });
+  assert.equal(highRisk.verdictLabel, 'High Risk');
+
+  const strong = buildExecutiveAuditSummary({
+    subject: 'website',
+    score: 100,
+    bySeverity: { critical: 0, high: 0, medium: 0, low: 0 },
+    findings: [],
+  });
+  assert.equal(strong.verdictLabel, 'Strong Posture');
+});

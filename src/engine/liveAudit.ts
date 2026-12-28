@@ -71,6 +71,53 @@ export function scoreToGrade(score: number): SecurityGrade {
   return 'F';
 }
 
+export interface ExecutiveAuditSummary {
+  verdictLabel: 'Strong Posture' | 'Good Baseline' | 'Needs Hardening' | 'High Risk';
+  headline: string;
+  topPriorities: ExternalFinding[];
+}
+
+export function buildExecutiveAuditSummary(input: {
+  subject: 'website' | 'repository';
+  score: number;
+  bySeverity: Record<FindingSeverity, number>;
+  findings: ExternalFinding[];
+}): ExecutiveAuditSummary {
+  const { subject, score, bySeverity, findings } = input;
+  const label = subject === 'website' ? 'website' : 'repository';
+  const topPriorities = findings.slice(0, 3);
+
+  if (bySeverity.critical > 0) {
+    return {
+      verdictLabel: 'High Risk',
+      headline: `Your ${label} has ${bySeverity.critical} critical issue(s) that should be fixed immediately.`,
+      topPriorities,
+    };
+  }
+  if (bySeverity.high > 0 || score < 65) {
+    return {
+      verdictLabel: 'Needs Hardening',
+      headline: `Your ${label} is reachable and working, with ${bySeverity.high} high-priority security gap(s) to close.`,
+      topPriorities,
+    };
+  }
+  if (findings.length === 0 || score >= 90) {
+    return {
+      verdictLabel: 'Strong Posture',
+      headline:
+        findings.length === 0
+          ? `Excellent — no passive security issues were detected on this ${label}.`
+          : `Strong baseline — only ${findings.length} minor improvement(s) remain.`,
+      topPriorities,
+    };
+  }
+  return {
+    verdictLabel: 'Good Baseline',
+    headline: `Solid setup — ${findings.length} medium/low hardening tweak(s) will push this ${label} to an A.`,
+    topPriorities,
+  };
+}
+
 function summarizeFindings(findings: ExternalFinding[]) {
   const bySeverity: Record<FindingSeverity, number> = {
     critical: 0,
