@@ -19,6 +19,7 @@ import {
   generateGitHubAuditScript,
   generateWebsiteAuditScript,
   normalizeGitHubRepoSlug,
+  runLiveWebsiteAudit,
   scoreToGrade,
   validateAuditUrl,
 } from './liveAudit';
@@ -186,4 +187,47 @@ test('generated website and GitHub collector .mjs scripts pass node --check synt
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('runLiveWebsiteAudit handles valid response, SSRF error JSON, non-JSON fallback, and invalid URLs', async () => {
+  const bad = await runLiveWebsiteAudit('ftp://invalid.host');
+  assert.equal(bad.ok, false);
+
+  const ok = await runLiveWebsiteAudit('https://example.com', async () =>
+    new Response(
+      JSON.stringify({
+        tool: 'Comply OS Website Audit',
+        mode: 'server-passive',
+        targetUrl: 'https://example.com',
+        checkedAt: '2026-12-28T00:00:00.000Z',
+        rawHeaders: 'HTTP/2 200 OK\nStrict-Transport-Security: max-age=31536000; includeSubDomains',
+        tlsProtocol: 'TLSv1.3',
+        tlsDaysRemaining: 90,
+        securityTxt: '',
+        robotsTxt: '',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  );
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.snapshot.tlsProtocol, 'TLSv1.3');
+    const graded = auditWebsiteSnapshot({ targetUrl: ok.snapshot.targetUrl, rawHeaders: ok.rawJson });
+    assert.equal(graded.isHttps, true);
+  }
+
+  const ssrf = await runLiveWebsiteAudit('https://internal.example.com', async () =>
+    new Response(JSON.stringify({ error: 'Target domain resolves to a private or reserved IP address.' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  );
+  assert.equal(ssrf.ok, false);
+  if (!ssrf.ok) assert.ok(ssrf.error.includes('private'));
+
+  const htmlFallback = await runLiveWebsiteAudit('https://example.com', async () =>
+    new Response('<!doctype html><html><body>Not PHP</body></html>', { status: 404 })
+  );
+  assert.equal(htmlFallback.ok, false);
+  if (!htmlFallback.ok) assert.equal(htmlFallback.unavailable, true);
 });

@@ -1,0 +1,420 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Comply OS — Passive Same-Origin Website Audit Collector
+ * Strictly read-only: performs HEAD (or capped 2KB GET fallback), TLS handshake
+ * inspection, and capped reads of /.well-known/security.txt and /robots.txt.
+ *
+ * Security controls:
+ *  - POST JSON only, same-origin check, hashed per-IP rate limit (20 / 5 min)
+ *  - Strict http/https scheme & port 80/443 allowlist; no credentials or raw IPs
+ *  - Full DNS + public-IP validation (blocks RFC1918, loopback, link-local
+ *    169.254.0.0/16, CGNAT 100.64.0.0/10, IPv6 ULA/LLA, mapped private IPv4)
+ *  - Manual redirect following (max 5 hops) with IP pinning via CURLOPT_RESOLVE
+ *  - Zero target data stored or logged to disk
+ */
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+
+function respondJson(int $status, array $payload): never {
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    respondJson(405, ['error' => 'Method not allowed. Use POST with JSON { "url": "https://..." }.']);
+}
+
+// Same-origin guard (when browser sends Origin header)
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+if ($origin !== '') {
+    $originHost = strtolower((string) parse_url($origin, PHP_URL_HOST));
+    $serverHost = strtolower((string) preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? ''));
+    $allowedHosts = array_filter([$serverHost, 'complyos.online', 'www.complyos.online']);
+    if (!in_array($originHost, $allowedHosts, true)) {
+        respondJson(403, ['error' => 'Cross-origin requests are not permitted.']);
+    }
+}
+
+// Lightweight per-IP rate limit using hashed IP (20 requests per 5 minutes)
+function checkRateLimit(): void {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/comply_os_rl';
+    if (!@is_dir($dir) && !@mkdir($dir, 0700, true)) {
+        return; // Fail open if shared host blocks temp writes
+    }
+    $key = hash('sha256', 'comply_os:' . $ip);
+    $file = $dir . '/' . $key . '.json';
+    $now = time();
+    $window = 300;
+    $limit = 20;
+
+    $hits = [];
+    if (@is_file($file)) {
+        $raw = @file_get_contents($file);
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                $hits = array_values(array_filter($decoded, static fn($t): bool => is_int($t) && ($now - $t) < $window));
+            }
+        }
+    }
+    if (count($hits) >= $limit) {
+        header('Retry-After: 60');
+        respondJson(429, ['error' => 'Rate limit reached (20 audits per 5 minutes). Please wait a moment and try again.']);
+    }
+    $hits[] = $now;
+    @file_put_contents($file, json_encode($hits), LOCK_EX);
+}
+
+checkRateLimit();
+
+// Read capped JSON body
+$rawBody = file_get_contents('php://input', false, null, 0, 2048);
+if ($rawBody === false || trim($rawBody) === '') {
+    respondJson(400, ['error' => 'Request body must be JSON: { "url": "https://example.com" }.']);
+}
+$input = json_decode($rawBody, true);
+if (!is_array($input) || !isset($input['url']) || !is_string($input['url'])) {
+    respondJson(400, ['error' => 'Missing or invalid "url" field.']);
+}
+
+function isPublicIp(string $ip): bool {
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        return false;
+    }
+    // Check IPv4 extra special ranges (CGNAT 100.64.0.0/10, 0.0.0.0/8, 169.254.0.0/16)
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+        $long = ip2long($ip);
+        if ($long === false) return false;
+        $u = sprintf('%u', $long);
+        $num = (int) $u;
+        // 0.0.0.0/8
+        if (($num & 0xFF000000) === 0x00000000) return false;
+        // 100.64.0.0/10 (Carrier-Grade NAT)
+        if (($num & 0xFFC00000) === 0x64400000) return false;
+        // 169.254.0.0/16 (Link-local / cloud metadata)
+        if (($num & 0xFFFF0000) === 0xA9FE0000) return false;
+        // 192.0.0.0/24, 198.18.0.0/15, 224.0.0.0/4+
+        if (($num & 0xFFFFFF00) === 0xC0000000) return false;
+        if (($num & 0xFFFE0000) === 0xC6120000) return false;
+        if (($num & 0xF0000000) === 0xE0000000) return false;
+        return true;
+    }
+    // Check IPv6 special ranges (loopback, ULA fc00::/7, link-local fe80::/10, IPv4-mapped)
+    $packed = @inet_pton($ip);
+    if ($packed === false || strlen($packed) !== 16) return false;
+    $hex = bin2hex($packed);
+    if (str_starts_with($hex, '00000000000000000000ffff')) {
+        $v4 = inet_ntop(substr($packed, 12, 4));
+        return is_string($v4) && isPublicIp($v4);
+    }
+    $firstByte = ord($packed[0]);
+    $secondByte = ord($packed[1]);
+    if ($firstByte === 0xFC || $firstByte === 0xFD) return false; // fc00::/7
+    if ($firstByte === 0xFE && ($secondByte & 0xC0) === 0x80) return false; // fe80::/10
+    if ($firstByte === 0xFF) return false; // multicast
+    return true;
+}
+
+/**
+ * Validate URL syntax and resolve strictly to a public IP to prevent SSRF & DNS rebinding.
+ * @return array{url:string,scheme:string,host:string,port:int,path:string,ip:string}
+ */
+function validateAndResolveUrl(string $raw): array {
+    $trimmed = trim($raw);
+    if ($trimmed === '' || strlen($trimmed) > 512) {
+        respondJson(400, ['error' => 'Enter a valid public website URL.']);
+    }
+    if (!preg_match('#^https?://#i', $trimmed)) {
+        $trimmed = 'https://' . $trimmed;
+    }
+    $parts = parse_url($trimmed);
+    if (!is_array($parts)) {
+        respondJson(400, ['error' => 'Invalid URL syntax.']);
+    }
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        respondJson(400, ['error' => 'Only http:// and https:// URLs are supported.']);
+    }
+    if (isset($parts['user']) || isset($parts['pass'])) {
+        respondJson(400, ['error' => 'URLs with embedded credentials are not allowed.']);
+    }
+    $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+    if ($host === '' || !str_contains($host, '.')) {
+        respondJson(400, ['error' => 'Enter a valid public domain name (e.g. https://example.com).']);
+    }
+    if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+        respondJson(400, ['error' => 'Direct IP addresses are blocked. Enter a public domain name.']);
+    }
+    if (
+        $host === 'localhost' ||
+        str_ends_with($host, '.localhost') ||
+        str_ends_with($host, '.local') ||
+        str_ends_with($host, '.internal') ||
+        str_ends_with($host, '.lan') ||
+        str_ends_with($host, '.arpa')
+    ) {
+        respondJson(400, ['error' => 'Private or internal hostnames cannot be audited remotely. Use the local CLI collector instead.']);
+    }
+    $port = isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'https' ? 443 : 80);
+    if ($port !== 80 && $port !== 443) {
+        respondJson(400, ['error' => 'Only standard web ports (80 and 443) are allowed.']);
+    }
+    $path = ($parts['path'] ?? '/') ?: '/';
+    if (!str_starts_with($path, '/')) {
+        $path = '/' . $path;
+    }
+    $query = isset($parts['query']) ? '?' . $parts['query'] : '';
+
+    // Resolve all A and AAAA records and verify EVERY IP is public
+    $ips = [];
+    $aRecords = @dns_get_record($host, DNS_A);
+    if (is_array($aRecords)) {
+        foreach ($aRecords as $r) {
+            if (isset($r['ip']) && is_string($r['ip'])) $ips[] = $r['ip'];
+        }
+    }
+    $aaaaRecords = @dns_get_record($host, DNS_AAAA);
+    if (is_array($aaaaRecords)) {
+        foreach ($aaaaRecords as $r) {
+            if (isset($r['ipv6']) && is_string($r['ipv6'])) $ips[] = $r['ipv6'];
+        }
+    }
+    if (count($ips) === 0) {
+        $fallback = gethostbynamel($host);
+        if (is_array($fallback)) $ips = $fallback;
+    }
+    if (count($ips) === 0) {
+        respondJson(422, ['error' => "Could not resolve DNS records for {$host}."]);
+    }
+    foreach ($ips as $ip) {
+        if (!isPublicIp($ip)) {
+            respondJson(403, ['error' => 'Target domain resolves to a private or reserved IP address and is blocked for security.']);
+        }
+    }
+
+    // Prefer IPv4 for broad cURL/TLS compatibility on shared hosting
+    $selectedIp = $ips[0];
+    foreach ($ips as $ip) {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            $selectedIp = $ip;
+            break;
+        }
+    }
+
+    $canonicalUrl = $scheme . '://' . $host . (($scheme === 'https' && $port === 443) || ($scheme === 'http' && $port === 80) ? '' : ':' . $port) . $path . $query;
+    return [
+        'url' => $canonicalUrl,
+        'scheme' => $scheme,
+        'host' => $host,
+        'port' => $port,
+        'path' => $path,
+        'ip' => $selectedIp,
+    ];
+}
+
+function resolveRedirectUrl(string $baseUrl, string $location): string {
+    $loc = trim($location);
+    if (preg_match('#^https?://#i', $loc)) return $loc;
+    $base = parse_url($baseUrl);
+    $scheme = $base['scheme'] ?? 'https';
+    $host = $base['host'] ?? '';
+    if (str_starts_with($loc, '//')) return $scheme . ':' . $loc;
+    if (str_starts_with($loc, '/')) return $scheme . '://' . $host . $loc;
+    return $scheme . '://' . $host . '/' . ltrim($loc, '/');
+}
+
+/**
+ * Perform a single pinned, redirect-disabled HTTP probe.
+ * @return array{ok:bool,status:int,rawBlock:string,location:string,error:string}
+ */
+function singleHopFetch(array $target, bool $headOnly = true, int $maxBytes = 0): array {
+    $ch = curl_init($target['url']);
+    if ($ch === false) {
+        return ['ok' => false, 'status' => 0, 'rawBlock' => '', 'location' => '', 'error' => 'cURL unavailable'];
+    }
+    $resolveEntry = sprintf('%s:%d:%s', $target['host'], $target['port'], str_contains($target['ip'], ':') ? '[' . $target['ip'] . ']' : $target['ip']);
+    $headers = [];
+    $statusLine = '';
+    $location = '';
+    $body = '';
+
+    curl_setopt_array($ch, [
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_TIMEOUT => 7,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+        CURLOPT_RESOLVE => [$resolveEntry],
+        CURLOPT_USERAGENT => 'ComplyOS-PassiveAuditor/1.7 (+https://complyos.online)',
+        CURLOPT_HTTPHEADER => ['Accept: text/html,text/plain,*/*;q=0.5'],
+        CURLOPT_NOBODY => $headOnly,
+        CURLOPT_RETURNTRANSFER => false,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers, &$statusLine, &$location): int {
+            $len = strlen($line);
+            $trimmed = trim($line);
+            if ($trimmed === '') return $len;
+            if (preg_match('#^HTTP/\d(?:\.\d)?\s+\d{3}#i', $trimmed)) {
+                $statusLine = $trimmed;
+                $headers = [];
+                $location = '';
+                return $len;
+            }
+            // Strip sensitive cookie values just in case — keep flags for audit!
+            if (stripos($trimmed, 'set-cookie:') === 0) {
+                $trimmed = preg_replace('/^(set-cookie:\s*[^=;\s]+=)([^;]*)/i', '$1[redacted]', $trimmed) ?? $trimmed;
+            }
+            $headers[] = $trimmed;
+            if (stripos($trimmed, 'location:') === 0) {
+                $location = trim(substr($trimmed, 9));
+            }
+            return $len;
+        },
+        CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$body, $maxBytes): int {
+            if ($maxBytes <= 0) return 0; // Abort body immediately
+            $remaining = $maxBytes - strlen($body);
+            if ($remaining <= 0) return 0;
+            $body .= substr($chunk, 0, $remaining);
+            return strlen($chunk);
+        },
+    ]);
+
+    curl_exec($ch);
+    $errno = curl_errno($ch);
+    $errMsg = curl_error($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+
+    // errno 23 (WRITE_ERROR) is expected when WRITEFUNCTION stops early at cap
+    if ($errno !== 0 && $errno !== 23) {
+        return ['ok' => false, 'status' => $status, 'rawBlock' => '', 'location' => '', 'error' => $errMsg];
+    }
+    $block = $statusLine !== '' ? $statusLine . "\n" . implode("\n", $headers) : implode("\n", $headers);
+    return [
+        'ok' => $status > 0,
+        'status' => $status,
+        'rawBlock' => $block,
+        'location' => $location,
+        'body' => $body,
+        'error' => '',
+    ];
+}
+
+function inspectTls(string $host, string $ip, int $port): array {
+    $endpoint = str_contains($ip, ':') ? "ssl://[{$ip}]:{$port}" : "ssl://{$ip}:{$port}";
+    $ctx = stream_context_create([
+        'ssl' => [
+            'peer_name' => $host,
+            'SNI_enabled' => true,
+            'verify_peer' => false,
+            'verify_peer_name' => false,
+            'capture_peer_cert' => true,
+        ],
+    ]);
+    $errno = 0;
+    $errstr = '';
+    $socket = @stream_socket_client($endpoint, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$socket) {
+        return ['protocol' => '', 'daysRemaining' => null];
+    }
+    $meta = stream_get_meta_data($socket);
+    $protocol = is_array($meta['crypto'] ?? null) ? (string) ($meta['crypto']['protocol'] ?? '') : '';
+    $opts = stream_context_get_params($socket);
+    $daysRemaining = null;
+    if (isset($opts['options']['ssl']['peer_certificate'])) {
+        $cert = @openssl_x509_parse($opts['options']['ssl']['peer_certificate']);
+        if (is_array($cert) && isset($cert['validTo_time_t'])) {
+            $daysRemaining = (int) floor(((int) $cert['validTo_time_t'] - time()) / 86400);
+        }
+    }
+    @fclose($socket);
+    return ['protocol' => $protocol, 'daysRemaining' => $daysRemaining];
+}
+
+// Execute passive multi-hop header audit
+$startTime = microtime(true);
+$currentUrl = $input['url'];
+$blocks = [];
+$finalTarget = null;
+$lastError = '';
+
+for ($hop = 0; $hop < 5; $hop++) {
+    if ((microtime(true) - $startTime) > 12.0) break;
+    $target = validateAndResolveUrl($currentUrl);
+    $finalTarget = $target;
+
+    $resp = singleHopFetch($target, true, 0);
+    // Fallback to capped GET if origin blocks HEAD (403/405/501) or returns no status
+    if (!$resp['ok'] || in_array($resp['status'], [403, 405, 501], true)) {
+        $getResp = singleHopFetch($target, false, 2048);
+        if ($getResp['ok']) {
+            $resp = $getResp;
+        }
+    }
+    if (!$resp['ok']) {
+        $lastError = $resp['error'] ?: 'Connection failed';
+        break;
+    }
+    if ($resp['rawBlock'] !== '') {
+        $blocks[] = $resp['rawBlock'];
+    }
+    if ($resp['status'] >= 300 && $resp['status'] < 400 && $resp['location'] !== '') {
+        $currentUrl = resolveRedirectUrl($target['url'], $resp['location']);
+        continue;
+    }
+    break;
+}
+
+if (count($blocks) === 0 || $finalTarget === null) {
+    respondJson(502, [
+        'error' => 'Could not fetch headers from the target website' . ($lastError !== '' ? " ({$lastError})" : '') . '. It may be unreachable or blocking automated requests.',
+    ]);
+}
+
+$tlsInfo = $finalTarget['scheme'] === 'https'
+    ? inspectTls($finalTarget['host'], $finalTarget['ip'], $finalTarget['port'])
+    : ['protocol' => '', 'daysRemaining' => null];
+
+$finalOrigin = $finalTarget['scheme'] . '://' . $finalTarget['host'];
+$securityTxt = '';
+$robotsTxt = '';
+
+if ((microtime(true) - $startTime) <= 10.0) {
+    $secTarget = validateAndResolveUrl($finalOrigin . '/.well-known/security.txt');
+    $secResp = singleHopFetch($secTarget, false, 8192);
+    if ($secResp['ok'] && $secResp['status'] >= 200 && $secResp['status'] < 300 && isset($secResp['body'])) {
+        if (stripos($secResp['body'], 'Contact:') !== false || stripos($secResp['body'], 'Expires:') !== false) {
+            $securityTxt = substr($secResp['body'], 0, 8192);
+        }
+    }
+}
+
+if ((microtime(true) - $startTime) <= 11.0) {
+    $robTarget = validateAndResolveUrl($finalOrigin . '/robots.txt');
+    $robResp = singleHopFetch($robTarget, false, 8192);
+    if ($robResp['ok'] && $robResp['status'] >= 200 && $robResp['status'] < 300 && isset($robResp['body'])) {
+        if (stripos($robResp['body'], 'user-agent:') !== false || stripos($robResp['body'], 'disallow:') !== false) {
+            $robotsTxt = substr($robResp['body'], 0, 8192);
+        }
+    }
+}
+
+respondJson(200, [
+    'tool' => 'Comply OS Website Audit',
+    'mode' => 'server-passive',
+    'targetUrl' => $finalOrigin,
+    'checkedAt' => gmdate('Y-m-d\TH:i:s.000\Z'),
+    'rawHeaders' => implode("\n\n", $blocks),
+    'tlsProtocol' => $tlsInfo['protocol'],
+    'tlsDaysRemaining' => $tlsInfo['daysRemaining'],
+    'securityTxt' => $securityTxt,
+    'robotsTxt' => $robotsTxt,
+]);

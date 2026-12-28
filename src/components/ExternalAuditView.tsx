@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   Download,
   GitBranch,
   Globe,
+  Loader2,
   Lock,
   Printer,
   Search,
@@ -33,6 +35,7 @@ import {
   generateWebsiteAuditScript,
   generateWebsiteCurlCommand,
   normalizeGitHubRepoSlug,
+  runLiveWebsiteAudit,
   scoreToGrade,
   validateAuditUrl,
   type ExternalFinding,
@@ -50,6 +53,8 @@ interface ExternalAuditViewProps {
   onChangeExternalState: (next: ExternalAuditState) => void;
   onSyncHeadersToSelfCheck: (headers: string) => void;
   onOpenCodeAudit: () => void;
+  autoRunUrl?: string | null;
+  onConsumeAutoRun?: () => void;
 }
 
 type AuditMode = 'website' | 'github';
@@ -68,6 +73,8 @@ export function ExternalAuditView({
   onChangeExternalState,
   onSyncHeadersToSelfCheck,
   onOpenCodeAudit,
+  autoRunUrl,
+  onConsumeAutoRun,
 }: ExternalAuditViewProps) {
   const [mode, setMode] = useState<AuditMode>('website');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -78,19 +85,64 @@ export function ExternalAuditView({
   // Persisted Website & GitHub Audit state
   const { targetUrl, webSnapshot, repoInput, ghJsonInput, workflowInput } = externalState;
   const [webAuthorized, setWebAuthorized] = useState(true);
+  const [webScanning, setWebScanning] = useState(false);
+  const [webScanError, setWebScanError] = useState<string | null>(null);
+  const [webScanSuccess, setWebScanSuccess] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetPlatform>('nginx');
   const webFileInputRef = useRef<HTMLInputElement>(null);
 
   const [ghParseError, setGhParseError] = useState<string | null>(null);
   const ghFileInputRef = useRef<HTMLInputElement>(null);
 
-  const patchState = (patch: Partial<ExternalAuditState>) =>
-    onChangeExternalState({ ...externalState, ...patch });
+  const stateRef = useRef(externalState);
+  stateRef.current = externalState;
+
+  const patchState = useCallback(
+    (patch: Partial<ExternalAuditState>) =>
+      onChangeExternalState({ ...stateRef.current, ...patch }),
+    [onChangeExternalState]
+  );
   const setTargetUrl = (v: string) => patchState({ targetUrl: v });
   const setWebSnapshot = (v: string) => patchState({ webSnapshot: v });
   const setRepoInput = (v: string) => patchState({ repoInput: v });
   const setGhJsonInput = (v: string) => patchState({ ghJsonInput: v });
   const setWorkflowInput = (v: string) => patchState({ workflowInput: v });
+
+  const handleRunLiveWebAudit = useCallback(
+    async (overrideUrl?: string) => {
+      const candidate = (overrideUrl ?? stateRef.current.targetUrl).trim();
+      const check = validateAuditUrl(candidate);
+      if (!check.valid) {
+        setWebScanError(check.error);
+        setWebScanSuccess(null);
+        return;
+      }
+      setWebScanning(true);
+      setWebScanError(null);
+      setWebScanSuccess(null);
+      setMode('website');
+      const res = await runLiveWebsiteAudit(check.url);
+      setWebScanning(false);
+      if (!res.ok) {
+        setWebScanError(res.error);
+        return;
+      }
+      patchState({
+        targetUrl: res.snapshot.targetUrl,
+        webSnapshot: res.rawJson,
+      });
+      setWebScanSuccess(
+        `Live passive audit completed for ${res.snapshot.targetUrl} at ${new Date(res.snapshot.checkedAt).toLocaleTimeString()}.`
+      );
+    },
+    [patchState]
+  );
+
+  useEffect(() => {
+    if (!autoRunUrl) return;
+    onConsumeAutoRun?.();
+    void handleRunLiveWebAudit(autoRunUrl);
+  }, [autoRunUrl, onConsumeAutoRun, handleRunLiveWebAudit]);
 
   function copyWithFeedback(key: string, text: string) {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -510,90 +562,135 @@ export function ExternalAuditView({
         <div className="px-6 py-3 bg-[#F8FAFF] flex items-start gap-2.5 text-xs text-slate-600">
           <Lock className="h-3.5 w-3.5 text-[#0F766E] shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Because Comply OS enforces strict <code className="font-mono text-[11px] text-slate-800">connect-src &apos;none&apos;</code> CSP and zero browser uploads, live collection runs directly from your own terminal using the generated passive commands below — working on public sites, staging VPNs, and private GitHub repos with zero CORS limits.
+            Enforces strict <code className="font-mono text-[11px] text-slate-800">connect-src &apos;self&apos;</code> CSP (zero third-party egress). Source code and GitHub tokens <strong>never leave your browser</strong>; clicking <strong>Audit Live Now</strong> sends only the public URL to Comply OS&apos;s own SSRF-safe passive collector (<code className="font-mono text-[11px] text-slate-800">/api/website-audit.php</code>).
           </span>
         </div>
       </section>
 
       {mode === 'website' ? (
         <div className="space-y-6">
-          {/* Target URL & Collector Generator */}
+          {/* Target URL & Instant Audit + Offline Collector */}
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] gap-4 items-end">
-              <div>
-                <label htmlFor="web-target-url" className="block text-xs font-medium text-slate-700 mb-1">
-                  Authorized Website URL
-                </label>
-                <input
-                  id="web-target-url"
-                  type="url"
-                  value={targetUrl}
-                  onChange={(e) => setTargetUrl(e.target.value)}
-                  placeholder="https://app.yourcompany.com"
-                  className="w-full px-3 py-2 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
-                />
-                {!urlCheck.valid && (
-                  <p role="alert" className="mt-1 text-[11px] text-[#DC2626]">{urlCheck.error}</p>
-                )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!webAuthorized || webScanning) return;
+                void handleRunLiveWebAudit();
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
+                <div>
+                  <label htmlFor="web-target-url" className="block text-xs font-medium text-slate-700 mb-1">
+                    Enter Any Public Website URL for an Instant Passive Audit
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="web-target-url"
+                      type="text"
+                      inputMode="url"
+                      value={targetUrl}
+                      onChange={(e) => {
+                        setTargetUrl(e.target.value);
+                        setWebScanError(null);
+                      }}
+                      placeholder="https://yourcompany.com"
+                      className="flex-1 min-w-0 px-3 py-2.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!webAuthorized || webScanning}
+                      className="no-print inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap disabled:opacity-50 transition-colors"
+                    >
+                      {webScanning ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          Auditing...
+                        </>
+                      ) : (
+                        <>
+                          <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                          Audit Live Now
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  {!urlCheck.valid && (
+                    <p role="alert" className="mt-1 text-[11px] text-[#DC2626]">{urlCheck.error}</p>
+                  )}
+                </div>
+
+                <div className="no-print flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!webResult.finalHeaders.trim()}
+                    onClick={handleSyncHeaders}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-md whitespace-nowrap disabled:opacity-40"
+                  >
+                    {syncedNotice ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+                        Synced
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        Sync to Ethical Testing
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    Print / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerLocalDownload(
+                        `comply-os-web-${webResult.hostname}.json`,
+                        exportWebsiteAuditJson(webResult),
+                        'application/json'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerLocalDownload(
+                        `comply-os-web-${webResult.hostname}.md`,
+                        exportWebsiteAuditMarkdown(webResult),
+                        'text/markdown'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-white bg-[#0F172A] hover:bg-slate-800 rounded-md whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Export Report
+                  </button>
+                </div>
               </div>
 
-              <div className="no-print flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!webResult.finalHeaders.trim()}
-                  onClick={handleSyncHeaders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-md whitespace-nowrap disabled:opacity-40"
-                >
-                  {syncedNotice ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
-                      Synced
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                      Sync to Ethical Testing
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
-                >
-                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  Print / PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerLocalDownload(
-                      `comply-os-web-${webResult.hostname}.json`,
-                      exportWebsiteAuditJson(webResult),
-                      'application/json'
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Export JSON
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerLocalDownload(
-                      `comply-os-web-${webResult.hostname}.md`,
-                      exportWebsiteAuditMarkdown(webResult),
-                      'text/markdown'
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Export Report
-                </button>
-              </div>
-            </div>
+              {webScanError && (
+                <div role="alert" className="p-3 bg-[#FFF5F5] border border-[#FECACA] rounded-lg flex items-start gap-2 text-xs text-[#B91C1C]">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{webScanError}</span>
+                </div>
+              )}
+              {webScanSuccess && (
+                <div role="status" className="p-3 bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg flex items-start gap-2 text-xs text-[#047857]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{webScanSuccess}</span>
+                </div>
+              )}
+            </form>
 
             <label className="no-print flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
               <input
@@ -605,7 +702,11 @@ export function ExternalAuditView({
               <span>I own this website or have explicit authorization to run passive header and TLS inspection.</span>
             </label>
 
-            <div className="no-print grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+            <div className="no-print pt-3 border-t border-slate-100 space-y-3">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                Alternative: Internal VPN / Staging / Offline Terminal Collector
+              </p>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
@@ -655,6 +756,7 @@ export function ExternalAuditView({
                 <pre className="p-3 bg-slate-50 border border-slate-200 rounded-md font-mono text-[11px] text-slate-800 overflow-x-auto">
                   <code>{`node comply-os-web-audit.mjs "${effectiveUrl}" > website-audit.json`}</code>
                 </pre>
+              </div>
               </div>
             </div>
           </section>

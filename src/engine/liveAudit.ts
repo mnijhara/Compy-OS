@@ -138,6 +138,88 @@ export function generateWebsiteCurlCommand(targetUrl: string): string {
   return `curl -sSIL --max-redirs 5 "${safe}"`;
 }
 
+export interface LiveWebsiteSnapshotPayload {
+  tool: string;
+  mode?: string;
+  targetUrl: string;
+  checkedAt: string;
+  rawHeaders: string;
+  tlsProtocol: string;
+  tlsDaysRemaining: number | null;
+  securityTxt: string;
+  robotsTxt: string;
+}
+
+export type LiveWebsiteAuditFetchResult =
+  | { ok: true; snapshot: LiveWebsiteSnapshotPayload; rawJson: string }
+  | { ok: false; error: string; unavailable?: boolean };
+
+export async function runLiveWebsiteAudit(
+  rawUrl: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<LiveWebsiteAuditFetchResult> {
+  const checked = validateAuditUrl(rawUrl);
+  if (!checked.valid) {
+    return { ok: false, error: checked.error };
+  }
+  try {
+    const res = await fetchImpl('/api/website-audit.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: checked.url }),
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(16000) : undefined,
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const json = JSON.parse(text) as unknown;
+      if (json && typeof json === 'object' && !Array.isArray(json)) {
+        parsed = json as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+
+    if (!parsed) {
+      return {
+        ok: false,
+        unavailable: true,
+        error:
+          'Instant live audit service is unavailable on this host (use the local collector script or paste curl headers below).',
+      };
+    }
+
+    if (!res.ok) {
+      const msg = typeof parsed.error === 'string' ? parsed.error : `Audit request failed (HTTP ${res.status}).`;
+      return { ok: false, error: msg };
+    }
+
+    const snapshot: LiveWebsiteSnapshotPayload = {
+      tool: typeof parsed.tool === 'string' ? parsed.tool : 'Comply OS Website Audit',
+      mode: typeof parsed.mode === 'string' ? parsed.mode : 'server-passive',
+      targetUrl: typeof parsed.targetUrl === 'string' ? parsed.targetUrl : checked.url,
+      checkedAt: typeof parsed.checkedAt === 'string' ? parsed.checkedAt : new Date().toISOString(),
+      rawHeaders: typeof parsed.rawHeaders === 'string' ? parsed.rawHeaders : '',
+      tlsProtocol: typeof parsed.tlsProtocol === 'string' ? parsed.tlsProtocol : '',
+      tlsDaysRemaining: typeof parsed.tlsDaysRemaining === 'number' ? parsed.tlsDaysRemaining : null,
+      securityTxt: typeof parsed.securityTxt === 'string' ? parsed.securityTxt : '',
+      robotsTxt: typeof parsed.robotsTxt === 'string' ? parsed.robotsTxt : '',
+    };
+    return {
+      ok: true,
+      snapshot,
+      rawJson: JSON.stringify(snapshot, null, 2),
+    };
+  } catch {
+    return {
+      ok: false,
+      unavailable: true,
+      error:
+        'Could not reach the same-origin audit endpoint. For offline or internal VPN sites, use the local collector script below.',
+    };
+  }
+}
+
 export function generateGitHubQuickCommand(slug: string): string {
   const safe = shellEscapeDoubleQuoted(slug);
   return `gh api repos/${safe} --jq '{full_name,private,archived,default_branch,license:.license.spdx_id,security_and_analysis}'`;

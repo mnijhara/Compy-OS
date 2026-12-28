@@ -7,10 +7,12 @@ import {
   Download,
   FolderOpen,
   GitCompare,
+  Globe,
   Lock,
   Terminal,
 } from 'lucide-react';
 import { runLocalAudit } from '../engine/analyzer';
+import { validateAuditUrl } from '../engine/liveAudit';
 import { BUILTIN_RULES } from '../engine/rules';
 import { SAMPLE_WORKSPACES } from '../data/samples';
 import type { AuditReport, LocalFile } from '../engine/types';
@@ -23,9 +25,10 @@ import VAULT_IMG from '../assets/images/card_local_vault_1797312105212.jpg';
 
 interface LandingPageProps {
   onLaunchConsole: (
-    initialTab?: 'workspace' | 'rollout' | 'selfcheck' | 'policy' | 'history' | 'privacy'
+    initialTab?: 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy'
   ) => void;
   onScanFolder: () => void;
+  onAuditWebsite: (url: string) => void;
   onLoadSampleAndOpen: (payload: {
     projectName: string;
     sourceType: AuditReport['sourceType'];
@@ -55,6 +58,7 @@ export async function syncEnterpriseBilling(orgId: string) {
 export function LandingPage({
   onLaunchConsole,
   onScanFolder,
+  onAuditWebsite,
   onLoadSampleAndOpen,
 }: LandingPageProps) {
   const [previewSampleIdx, setPreviewSampleIdx] = useState(0);
@@ -63,6 +67,19 @@ export function LandingPage({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [rolloutImgFailed, setRolloutImgFailed] = useState(false);
   const [vaultImgFailed, setVaultImgFailed] = useState(false);
+  const [quickUrl, setQuickUrl] = useState('');
+  const [quickUrlError, setQuickUrlError] = useState<string | null>(null);
+
+  function handleQuickWebsiteAudit(e: React.FormEvent) {
+    e.preventDefault();
+    const check = validateAuditUrl(quickUrl);
+    if (!check.valid) {
+      setQuickUrlError(check.error);
+      return;
+    }
+    setQuickUrlError(null);
+    onAuditWebsite(check.url);
+  }
 
   // Stealth Design Partner / Private CISO Briefing intake state
   const [briefingEmail, setBriefingEmail] = useState('');
@@ -244,6 +261,48 @@ export function LandingPage({
                     Scan Local Folder
                   </button>
                 </div>
+
+                {/* Quick Instant Website Audit Bar */}
+                <form
+                  onSubmit={handleQuickWebsiteAudit}
+                  className="mt-5 max-w-xl bg-white border border-[#BFDBFE] rounded-xl p-2 shadow-[0_2px_8px_rgba(29,78,216,0.06)] space-y-1.5"
+                >
+                  <label htmlFor="hero-website-audit" className="sr-only">
+                    Audit your website URL
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <Globe
+                        className="h-4 w-4 text-[#1D4ED8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="hero-website-audit"
+                        type="text"
+                        inputMode="url"
+                        value={quickUrl}
+                        onChange={(e) => {
+                          setQuickUrl(e.target.value);
+                          setQuickUrlError(null);
+                        }}
+                        placeholder="https://yourcompany.com — audit headers, TLS & security.txt"
+                        className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm font-mono text-slate-900 bg-slate-50/70 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F172A] hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Audit Website
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {quickUrlError && (
+                    <p role="alert" className="px-2 text-[11px] text-[#DC2626]">
+                      {quickUrlError}
+                    </p>
+                  )}
+                </form>
 
                 <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
