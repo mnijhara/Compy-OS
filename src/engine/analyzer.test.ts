@@ -292,7 +292,7 @@ test('local exporters redact secrets, retain suppression audit trails, include p
   const rolloutJson = JSON.parse(exportRolloutJson(diff, customPolicy));
   assert.equal(rolloutJson.verdict, 'block');
   assert.equal(rolloutJson.redacted, true);
-  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.5');
+  assert.equal(rolloutJson.policySnapshot.rulePackVersion, '2026.12.6');
 
   // Hook script enforces pre-push & --pre-commit, scans git blobs, all built-in + customRules, and honors disabled/suppressed
   const script = generateLocalGateHookScript(customPolicy, [

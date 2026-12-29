@@ -30,7 +30,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         <div>
           <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#dbe5ff] bg-[#eff4ff] px-3 py-1 text-[12.5px] font-semibold text-[#1d4ed8]"><ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />Cybersecurity, outage defense & compliance — without uploading your code</p>
           <h1 className="text-[34px] font-bold leading-[1.08] tracking-[-0.03em] text-[#0f172a] sm:text-[48px] lg:text-[54px]">Trust starts with a 5-second public check. Depth stays on your own machine.</h1>
-          <p className="mt-4 max-w-[560px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">Free quick scan grades your website and email setup in seconds. Then audit code, cloud, dependencies and releases locally with 62 rules — nothing is uploaded — and export DPDP Rule 6 / CERT-In evidence.</p>
+          <p className="mt-4 max-w-[560px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">Free quick scan grades your website and email setup in seconds. Then audit code, cloud, dependencies and releases locally with 80 rules — nothing is uploaded — and export DPDP Rule 6 / CERT-In evidence.</p>
           <div className="mt-7 flex flex-wrap gap-3">
             <button type="button" onClick={onScanFolder} className="inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-xl bg-[#1d4ed8] px-6 text-[15.5px] font-semibold text-white shadow-[0_10px_25px_rgba(29,78,216,0.25)] transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30">Audit code locally<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
             <button type="button" onClick={() => onLaunchConsole('workspace')} className="inline-flex min-h-[52px] cursor-pointer items-center rounded-xl border border-[#e5e7eb] bg-white px-5 text-[15px] font-semibold text-[#0f172a] transition hover:border-[#bfdbfe] hover:text-[#1d4ed8]">Release gate & CI audit</button>
@@ -107,7 +107,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         <div>
           <h2 className="text-[24px] font-bold tracking-[-0.02em] text-[#0f172a]">How it works</h2>
           <ol className="mt-6 space-y-6">
-            {[['Audit locally','Pick a project folder. 62 rules run in your browser across code, cloud, containers, mobile and dependencies — nothing is uploaded.'],['Fix & gate the release','Every finding shows evidence, impact and the exact fix. Diff the next release for a pass / warn / block verdict before it ships.'],['Prove it','Export a dated evidence pack mapped to DPDP Rule 6, CERT-In, RBI and SEBI — for your board, auditor or client.']].map(([title,body],i)=>(
+            {[['Audit locally','Pick a project folder. 80 rules run in your browser across code, cloud, containers, mobile and dependencies — nothing is uploaded.'],['Fix & gate the release','Every finding shows evidence, impact and the exact fix. Diff the next release for a pass / warn / block verdict before it ships.'],['Prove it','Export a dated evidence pack mapped to DPDP Rule 6, CERT-In, RBI and SEBI — for your board, auditor or client.']].map(([title,body],i)=>(
               <li key={title} className="flex gap-4"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#0f172a] text-[14px] font-bold text-white">{i+1}</span><span><span className="block text-[16px] font-bold text-[#0f172a]">{title}</span><span className="mt-0.5 block max-w-[560px] text-[14.5px] leading-relaxed text-[#64748b]">{body}</span></span></li>))}
           </ol>
           <p className="mt-7 flex max-w-[560px] items-start gap-2 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Scoring is versioned and explained on every report, including what the scan could not check — so a grade is never just a number you have to take on faith.</p>
@@ -127,7 +127,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ['External risk visibility','Headers, TLS, email spoofing protection, exposed paths — one site free, up to 10 in an organisation scan, monitored for drift.'],
-              ['Zero-upload internal security','62 local rules for code, cloud, containers and mobile, offline SBOM/CVEs, git-history secrets and CI audit. Code never leaves your machine.'],
+              ['Zero-upload internal security','80 local rules for code, cloud, containers and mobile, offline SBOM/CVEs, git-history secrets and CI audit. Code never leaves your machine.'],
               ['Board-ready reporting','Plain-English verdicts, versioned scoring, risk acceptance and evidence mapped to DPDP Rule 6, CERT-In, RBI and SEBI.'],
               ['Trust you can verify','Open-source scanner, strict CSP, SSRF-hardened backend and stated limits. Check the network tab yourself.'],
             ].map(([title,body]) => (
@@ -140,7 +140,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           <p className="mx-auto mt-6 max-w-[820px] text-center text-[13.5px] leading-relaxed text-[#64748b]">
             Built for the attacks happening now: leaked client certificates replayed against
             payout APIs, cloud/container compromise, forged webhooks, JWT bypass, metadata-endpoint
-            credential theft and machine-speed payout flooding. Rulepack 2026.12.5 checks for each
+            credential theft and machine-speed payout flooding. Rulepack 2026.12.6 checks for each
             pattern — cert/key material in repos, payout guards, reconciliation drift-freeze,
             request signing beyond mTLS, rate limits and admin-route auth — and Vendor Mode lets
             clients ask software vendors to prove security without sharing their IP.

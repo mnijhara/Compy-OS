@@ -16,7 +16,7 @@ without forcing them to upload source code or sensitive data to a third party.
   No signup, no storage.
 - **Paid platform (SMB / Growth & Enterprise):** multi-site Organisation
   Scan, scheduled drift monitoring and expiry/header alerts, local code /
-  SBOM / GitHub-CI audits (62 rules, rollout release gates), Vendor Mode,
+  SBOM / GitHub-CI audits (80 rules, rollout release gates), Vendor Mode,
   branded executive and regulatory evidence reports (DPDP Rule 6, CERT-In,
   RBI, SEBI), on-prem / air-gapped deployment with offline rulepack updates,
   SSO/RBAC and API/GRC integrations.
@@ -39,7 +39,7 @@ without forcing them to upload source code or sensitive data to a third party.
   DNS (SPF/DMARC/DKIM/CAA/MX), exposed paths, EOL banners, Organisation
   Scan; next: continuous monitoring, email/Slack/WhatsApp alerts, subdomain
   discovery, cookie/CSP deep review, historical drift.
-- **B. Zero-upload internal & supply-chain security** — 62-rule local
+- **B. Zero-upload internal & supply-chain security** — 80-rule local
   scanner, offline CycloneDX SBOM + CVE matching, git-history secret scan,
   Rollout Gate, GitHub Actions CI audit; next: AST/dataflow accuracy,
   signed offline CVE bundles, PR-comment CI gates.
@@ -65,7 +65,7 @@ without forcing them to upload source code or sensitive data to a third party.
 
 ## Attack-pattern coverage (one-stop check)
 
-Rulepack 2026.12.5 (62 rules) explicitly covers the patterns behind recent
+Rulepack 2026.12.6 (80 rules) explicitly covers the patterns behind recent
 Indian fintech/banking incidents: leaked mTLS client certificates and key
 material in repos/images, cloud/container compromise (privileged pods,
 metadata endpoint, static cloud keys), mimicked payout APIs (idempotency,

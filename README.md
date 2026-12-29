@@ -9,7 +9,7 @@ external surface of the same audit. Live app: https://complyos.online/
 
 ## What it does
 
-- **Local code & release checks (62 rules)** — multi-language code,
+- **Local code & release checks (80 rules)** — multi-language code,
   Docker/Terraform/cloud, mobile, offline SBOM/CVEs, release diffs
   (rollout gate), GitHub Actions CI audits, and DPDP Rule 6 / CERT-In /
   RBI / SEBI mapping.
