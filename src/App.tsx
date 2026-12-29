@@ -1,8 +1,9 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   FolderOpen,
+  GitBranch,
   GitCompare,
-  Globe,
   History,
   Lock,
   Menu,
@@ -52,7 +53,7 @@ import {
   type RestoredLocalBundle,
 } from './utils/storage';
 import { AuditWorkspace } from './components/AuditWorkspace';
-import { ExternalAuditView } from './components/ExternalAuditView';
+import { ExternalAuditView, type ExternalAuditMode } from './components/ExternalAuditView';
 import { LocalIntakeModal } from './components/LocalIntakeModal';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
@@ -76,17 +77,31 @@ const TrustView = lazy(() =>
   import('./components/TrustView').then((m) => ({ default: m.TrustView }))
 );
 
-type NavSection = 'workspace' | 'rollout' | 'external' | 'selfcheck' | 'policy' | 'history' | 'privacy' | 'trust';
+export type NavSection =
+  | 'workspace'
+  | 'rollout'
+  | 'external'
+  | 'selfcheck'
+  | 'policy'
+  | 'history'
+  | 'privacy'
+  | 'trust';
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'workspace', label: 'Audit Workspace', icon: Shield },
-  { id: 'rollout', label: 'Rollout Gate', icon: GitCompare },
-  { id: 'external', label: 'Website & GitHub', icon: Globe },
-  { id: 'selfcheck', label: 'Ethical Testing', icon: ShieldCheck },
-  { id: 'policy', label: 'Policy & Rules', icon: SlidersHorizontal },
-  { id: 'history', label: 'Audit History', icon: History },
-  { id: 'privacy', label: 'Local CLI & Privacy', icon: Lock },
-  { id: 'trust', label: 'Trust, India & Pricing', icon: Scale },
+const TOOL_MENU_ITEMS: {
+  id: NavSection;
+  externalMode?: ExternalAuditMode;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'workspace', label: 'Code audit', desc: '50 local rules + SBOM check', icon: Shield },
+  { id: 'rollout', label: 'Rollout gate', desc: 'Diff baseline vs candidate release', icon: GitCompare },
+  { id: 'external', externalMode: 'github', label: 'GitHub & CI audit', desc: 'Actions YAML & branch protection', icon: GitBranch },
+  { id: 'selfcheck', label: 'Ethical testing', desc: 'Headers & OWASP checklist', icon: ShieldCheck },
+  { id: 'policy', label: 'Policy & rules', desc: 'Thresholds & risk acceptance', icon: SlidersHorizontal },
+  { id: 'history', label: 'Audit history', desc: 'Local dated runs & evidence', icon: History },
+  { id: 'privacy', label: 'CLI & privacy', desc: 'Air-gapped scripts & backups', icon: Lock },
+  { id: 'trust', label: 'Trust, India & pricing', desc: 'DPDP Rule 6, CERT-In, INR', icon: Scale },
 ];
 
 function computeBaselineVerdict(report: AuditReport, policy: AuditPolicy): GateVerdict {
@@ -112,8 +127,11 @@ export default function App() {
     return 'landing';
   });
   const [activeNav, setActiveNav] = useState<NavSection>('workspace');
+  const [externalMode, setExternalMode] = useState<ExternalAuditMode>('website');
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
 
   const [policy, setPolicy] = useState<AuditPolicy>(() => loadPolicy());
   const [suppressions, setSuppressions] = useState<SuppressionEntry[]>(() =>
@@ -154,38 +172,34 @@ export default function App() {
     })
   );
 
+  // Close dropdown on outside click / Escape
+  useEffect(() => {
+    if (!toolsOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
+        setToolsOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setToolsOpen(false);
+    }
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [toolsOpen]);
+
   // Sync policy, suppressions, and history strictly to localStorage
-  useEffect(() => {
-    savePolicy(policy);
-  }, [policy]);
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [activeNav, viewMode]);
-
-  useEffect(() => {
-    saveSuppressions(suppressions);
-  }, [suppressions]);
-
-  useEffect(() => {
-    saveHistory(history);
-  }, [history]);
-
-  useEffect(() => {
-    saveScopeCharter(charter);
-  }, [charter]);
-
-  useEffect(() => {
-    saveSavedHeaders(rawHeaders);
-  }, [rawHeaders]);
-
-  useEffect(() => {
-    saveChecklistState(checklistState);
-  }, [checklistState]);
-
-  useEffect(() => {
-    saveExternalAuditState(externalAudit);
-  }, [externalAudit]);
+  useEffect(() => { savePolicy(policy); }, [policy]);
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }); }, [activeNav, externalMode, viewMode]);
+  useEffect(() => { saveSuppressions(suppressions); }, [suppressions]);
+  useEffect(() => { saveHistory(history); }, [history]);
+  useEffect(() => { saveScopeCharter(charter); }, [charter]);
+  useEffect(() => { saveSavedHeaders(rawHeaders); }, [rawHeaders]);
+  useEffect(() => { saveChecklistState(checklistState); }, [checklistState]);
+  useEffect(() => { saveExternalAuditState(externalAudit); }, [externalAudit]);
 
   // Seed initial local history record once if completely empty on first launch
   useEffect(() => {
@@ -208,6 +222,20 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function navigateTo(tab: NavSection, modeOverride?: ExternalAuditMode) {
+    if (modeOverride) setExternalMode(modeOverride);
+    setActiveNav(tab);
+    setViewMode('console');
+    setToolsOpen(false);
+    setMobileMenuOpen(false);
+  }
+
+  function handleGoHome() {
+    setViewMode('landing');
+    setToolsOpen(false);
+    setMobileMenuOpen(false);
+  }
 
   function handleRunNewBaseline(payload: {
     projectName: string;
@@ -252,13 +280,14 @@ export default function App() {
 
   function handlePolicyChange(nextPolicy: AuditPolicy) {
     setPolicy(nextPolicy);
-    const reEvaluated = runLocalAudit(rawBaselineSource.files, {
-      projectName: rawBaselineSource.projectName,
-      sourceType: rawBaselineSource.sourceType,
-      policy: nextPolicy,
-      suppressions,
-    });
-    setActiveReport(reEvaluated);
+    setActiveReport(
+      runLocalAudit(rawBaselineSource.files, {
+        projectName: rawBaselineSource.projectName,
+        sourceType: rawBaselineSource.sourceType,
+        policy: nextPolicy,
+        suppressions,
+      })
+    );
   }
 
   function handleSuppressFinding(
@@ -393,190 +422,229 @@ export default function App() {
     }
   }
 
-  const activeNavLabel = useMemo(
-    () => NAV_ITEMS.find((n) => n.id === activeNav)?.label ?? 'Audit Workspace',
-    [activeNav]
-  );
+  const isHomeActive = viewMode === 'landing';
+  const isWebsiteActive = viewMode === 'console' && activeNav === 'external' && externalMode === 'website';
+  const isOrgActive = viewMode === 'console' && activeNav === 'external' && externalMode === 'org';
+  const isToolsActive =
+    viewMode === 'console' &&
+    !(activeNav === 'external' && (externalMode === 'website' || externalMode === 'org'));
 
-  if (viewMode === 'landing') {
-    return (
-      <>
-        <LandingPage
-          onLaunchConsole={(tab = 'workspace') => {
-            setActiveNav(tab);
-            setViewMode('console');
-          }}
-          onScanFolder={() => setIntakeOpen(true)}
-          onAuditWebsite={(url) => {
-            setExternalAudit((prev) => ({ ...prev, targetUrl: url }));
-            setPendingAutoWebUrl(url);
-            setActiveNav('external');
-            setViewMode('console');
-          }}
-          onLoadSampleAndOpen={handleRunNewBaseline}
-        />
-        <LocalIntakeModal
-          open={intakeOpen}
-          onClose={() => setIntakeOpen(false)}
-          onFilesReady={handleRunNewBaseline}
-        />
-      </>
-    );
-  }
+  const isWideConsole =
+    viewMode === 'console' && (activeNav === 'workspace' || activeNav === 'rollout' || activeNav === 'policy');
+
+  const activeToolLabel = useMemo(() => {
+    if (activeNav === 'external' && externalMode === 'github') return 'GitHub & CI audit';
+    return TOOL_MENU_ITEMS.find((i) => i.id === activeNav && !i.externalMode)?.label ?? 'Code & tools';
+  }, [activeNav, externalMode]);
+
+  const navBtnClass = (active: boolean) =>
+    `px-3 py-1.5 rounded-lg text-[14px] font-medium transition-colors whitespace-nowrap ${
+      active
+        ? 'bg-[#eff4ff] text-[#1d4ed8]'
+        : 'text-[#64748b] hover:text-[#0f172a] hover:bg-[#f1f5f9]'
+    }`;
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] text-[#0F172A] flex">
-      {/* Desktop Left Sidebar (248px) with soft luminous daylight sky-to-mint tint */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 bg-gradient-to-b from-[#F2F6FF] via-[#F9FBFF] to-[#F0FAF8] border-r border-[#DCE6F5] sticky top-0 h-screen">
-        <div className="h-14 px-5 flex items-center border-b border-[#DCE6F5]">
+    <div className="min-h-screen bg-[#f8fafc] text-[#0f172a] flex flex-col">
+      {/* Unified calm top bar matching redesign concept */}
+      <header className="no-print sticky top-0 z-40 h-14 bg-white border-b border-[#e5e7eb]">
+        <div className="max-w-[1040px] mx-auto px-4 sm:px-6 h-full flex items-center gap-4 sm:gap-7">
           <button
             type="button"
-            onClick={() => setViewMode('landing')}
-            className="hover:opacity-90 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/30 rounded-md"
-            aria-label="Comply OS overview"
+            onClick={handleGoHome}
+            className="shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/30 rounded-md"
+            aria-label="Comply OS home"
           >
-            <BrandLogo size="md" />
+            <BrandLogo size="sm" />
           </button>
-        </div>
 
-        <nav className="flex-1 p-3 space-y-1" aria-label="Primary navigation">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveNav(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-white text-[#1D4ED8] border border-[#BFDBFE] shadow-[0_1px_2px_rgba(29,78,216,0.08)]'
-                    : 'text-slate-700 hover:text-[#0F172A] hover:bg-white/75 border border-transparent'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-4 border-t border-[#DCE6F5] bg-[#ECFDF5]/60 text-[11px] text-slate-600 space-y-1.5">
-          <div className="font-semibold text-[#0F766E]">On-Device Audit Mode</div>
-          <p className="leading-relaxed">
-            Code analysis runs locally in browser memory. Zero files leave your system.
-          </p>
-          <div className="pt-1 border-t border-[#D1FAE5] font-mono text-[10px] text-slate-500">
-            v1.14.0 · Rulepack {RULE_PACK_VERSION}
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-900/35"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <div className="relative w-64 max-w-[80vw] bg-gradient-to-b from-[#F2F6FF] via-white to-[#F0FAF8] h-full border-r border-[#DCE6F5] flex flex-col z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-[#DCE6F5]">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setViewMode('landing');
-                }}
-                className="hover:opacity-90 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/30 rounded-md"
-                aria-label="Comply OS overview"
-              >
-                <BrandLogo size="md" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close navigation menu"
-                className="p-2 text-slate-600 hover:text-slate-900 rounded-md"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-            <nav className="flex-1 p-3 space-y-1" aria-label="Mobile navigation">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeNav === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveNav(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-white text-[#1D4ED8] border border-[#BFDBFE]'
-                        : 'text-slate-700 hover:bg-white/75'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar Contract: Breadcrumb on left, 1 primary action on right */}
-        <header className="h-14 sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#DCE6F5] px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <nav className="hidden md:flex items-center gap-1 flex-1" aria-label="Primary navigation">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md"
+              onClick={handleGoHome}
+              aria-current={isHomeActive ? 'page' : undefined}
+              className={navBtnClass(isHomeActive)}
             >
-              <Menu className="h-5 w-5" aria-hidden="true" />
+              Home
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('external', 'website')}
+              aria-current={isWebsiteActive ? 'page' : undefined}
+              className={navBtnClass(isWebsiteActive)}
+            >
+              Website scan
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('external', 'org')}
+              aria-current={isOrgActive ? 'page' : undefined}
+              className={navBtnClass(isOrgActive)}
+            >
+              Organisation scan
             </button>
 
-            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+            <div className="relative" ref={toolsRef}>
               <button
                 type="button"
-                onClick={() => setViewMode('landing')}
-                className="hidden lg:inline text-slate-500 hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
+                onClick={() => setToolsOpen((v) => !v)}
+                aria-expanded={toolsOpen}
+                aria-haspopup="menu"
+                className={`${navBtnClass(isToolsActive)} inline-flex items-center gap-1`}
               >
-                Overview
+                {isToolsActive ? activeToolLabel : 'Code & tools'}
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
               </button>
-              <span className="hidden lg:inline text-slate-300" aria-hidden="true">
-                /
-              </span>
-              <span className="font-semibold lg:font-medium text-slate-900 truncate">
-                {activeNavLabel}
-              </span>
+
+              {toolsOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-[calc(100%+6px)] w-72 bg-white border border-[#e5e7eb] rounded-xl shadow-[0_10px_30px_rgba(15,23,42,0.08)] p-1.5 z-50"
+                >
+                  {TOOL_MENU_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active =
+                      activeNav === item.id &&
+                      (item.externalMode ? externalMode === item.externalMode : true) &&
+                      viewMode === 'console';
+                    return (
+                      <button
+                        key={`${item.id}-${item.externalMode ?? 'main'}`}
+                        role="menuitem"
+                        type="button"
+                        onClick={() => navigateTo(item.id, item.externalMode)}
+                        className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                          active ? 'bg-[#eff4ff] text-[#1d4ed8]' : 'hover:bg-[#f8fafc] text-[#0f172a]'
+                        }`}
+                      >
+                        <Icon
+                          className={`h-4 w-4 mt-0.5 shrink-0 ${active ? 'text-[#1d4ed8]' : 'text-[#64748b]'}`}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold leading-tight">{item.label}</span>
+                          <span className="block text-[12px] text-[#64748b] leading-snug">{item.desc}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
+          </nav>
+
+          <div className="flex-1 md:hidden" />
 
           <button
             type="button"
             onClick={() => setIntakeOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium text-[#0f172a] bg-white border border-[#e5e7eb] hover:bg-[#f8fafc] rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            Scan Local Folder
+            <FolderOpen className="h-3.5 w-3.5 text-[#64748b]" aria-hidden="true" />
+            Scan folder
           </button>
-        </header>
 
-        <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 py-6">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="md:hidden p-2 -mr-2 text-[#64748b] hover:text-[#0f172a] rounded-lg"
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Menu */}
+      {mobileMenuOpen && (
+        <div className="no-print md:hidden bg-white border-b border-[#e5e7eb] px-4 py-3 space-y-1">
+          <button
+            type="button"
+            onClick={handleGoHome}
+            className={`w-full text-left ${navBtnClass(isHomeActive)}`}
+          >
+            Home
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('external', 'website')}
+            className={`w-full text-left ${navBtnClass(isWebsiteActive)}`}
+          >
+            Website scan
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('external', 'org')}
+            className={`w-full text-left ${navBtnClass(isOrgActive)}`}
+          >
+            Organisation scan
+          </button>
+          <div className="pt-2 mt-2 border-t border-[#e5e7eb] space-y-0.5">
+            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
+              Code &amp; tools
+            </div>
+            {TOOL_MENU_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={`m-${item.id}-${item.externalMode ?? 'main'}`}
+                  type="button"
+                  onClick={() => navigateTo(item.id, item.externalMode)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#334155] hover:bg-[#f8fafc]"
+                >
+                  <Icon className="h-4 w-4 text-[#64748b] shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setIntakeOpen(true);
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-[13px] font-semibold text-white bg-[#1d4ed8] rounded-lg"
+            >
+              <FolderOpen className="h-4 w-4" aria-hidden="true" />
+              Scan local folder
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main
+        className={`flex-1 w-full mx-auto px-4 sm:px-6 ${
+          viewMode === 'landing'
+            ? 'max-w-[1040px] py-10 sm:py-12'
+            : isWideConsole
+              ? 'max-w-[1280px] py-7'
+              : 'max-w-[1040px] py-8 sm:py-10'
+        }`}
+      >
+        {viewMode === 'landing' ? (
+          <LandingPage
+            onLaunchConsole={(tab = 'workspace', modeOverride) =>
+              navigateTo(tab, modeOverride)
+            }
+            onScanFolder={() => setIntakeOpen(true)}
+            onAuditWebsite={(url) => {
+              setExternalAudit((prev) => ({ ...prev, targetUrl: url }));
+              setPendingAutoWebUrl(url);
+              setExternalMode('website');
+              setActiveNav('external');
+              setViewMode('console');
+            }}
+          />
+        ) : (
           <Suspense
             fallback={
-              <div className="bg-white border border-slate-200 rounded-xl p-6 text-xs text-slate-500">
+              <div className="bg-white border border-[#e5e7eb] rounded-xl p-6 text-[13px] text-[#64748b]">
                 Loading view...
               </div>
             }
@@ -606,7 +674,10 @@ export default function App() {
                 externalState={externalAudit}
                 onChangeExternalState={setExternalAudit}
                 onSyncHeadersToSelfCheck={(headers) => setRawHeaders(headers)}
-                onOpenCodeAudit={() => setActiveNav('workspace')}
+                onOpenCodeAudit={() => navigateTo('workspace')}
+                onGoHome={handleGoHome}
+                mode={externalMode}
+                onChangeMode={setExternalMode}
                 autoRunUrl={pendingAutoWebUrl}
                 onConsumeAutoRun={() => setPendingAutoWebUrl(null)}
               />
@@ -620,7 +691,7 @@ export default function App() {
                 onChangeCharter={setCharter}
                 onChangeRawHeaders={setRawHeaders}
                 onChangeChecklistState={setChecklistState}
-                onOpenCodeAudit={() => setActiveNav('workspace')}
+                onOpenCodeAudit={() => navigateTo('workspace')}
               />
             )}
             {activeNav === 'policy' && (
@@ -657,8 +728,40 @@ export default function App() {
             )}
             {activeNav === 'trust' && <TrustView />}
           </Suspense>
-        </main>
-      </div>
+        )}
+      </main>
+
+      {/* Quiet minimal footer */}
+      <footer className="no-print border-t border-[#e5e7eb] bg-white/60">
+        <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-mono text-[11.5px]">v1.15.0 · Rulepack {RULE_PACK_VERSION}</span>
+            <button
+              type="button"
+              onClick={() => navigateTo('trust')}
+              className="hover:text-[#1d4ed8] transition-colors"
+            >
+              Trust, India &amp; pricing
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('privacy')}
+              className="hover:text-[#1d4ed8] transition-colors"
+            >
+              Zero-upload proof
+            </button>
+            <a
+              href="https://github.com/mnijhara/Compy-OS"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#1d4ed8] transition-colors"
+            >
+              Open source on GitHub
+            </a>
+          </div>
+          <span>Read-only public scans · Local code analysis stays in browser</span>
+        </div>
+      </footer>
 
       <LocalIntakeModal
         open={intakeOpen}
