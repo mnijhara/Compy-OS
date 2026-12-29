@@ -110,7 +110,7 @@ function statusBadge(status: string): { label: string; className: string } {
   switch (status) {
     case 'active':
     case 'authenticated':
-      return { label: 'Active', className: 'bg-[#f0fdf4] text-[#15803d]' };
+      return { label: '● Active', className: 'bg-[#f0fdf4] text-[#15803d] ring-1 ring-[#bbf7d0]' };
     case 'created':
     case 'pending':
       return { label: 'Pending payment', className: 'bg-[#fffbeb] text-[#b45309]' };
@@ -129,8 +129,8 @@ function statusBadge(status: string): { label: string; className: string } {
 }
 
 function planLabel(plan: string): string {
-  if (plan === 'watch') return 'Watch';
-  if (plan === 'growth') return 'Growth';
+  if (plan === 'watch') return 'Growth';
+  if (plan === 'growth') return 'Business';
   if (plan === 'enterprise') return 'Enterprise';
   return plan.charAt(0).toUpperCase() + plan.slice(1);
 }
@@ -295,7 +295,7 @@ export function AccountSection() {
 
   if (phase === 'loading') {
     return (
-      <section aria-label="Your account" className="mx-auto w-full max-w-[680px] px-4 py-14 sm:px-6">
+      <section aria-label="Your account" className="mx-auto w-full max-w-[760px] px-4 py-14 sm:px-6">
         <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-[#e5e7eb] bg-white px-5 py-10 text-[14.5px] font-medium text-[#64748b]">
           <Loader2 className="h-5 w-5 animate-spin text-[#1d4ed8]" aria-hidden="true" />
           Checking your sign-in…
@@ -305,13 +305,13 @@ export function AccountSection() {
   }
 
   return (
-    <section aria-label="Your account" className="mx-auto w-full max-w-[680px] px-4 py-10 sm:px-6 sm:py-14">
-      <div className="flex items-start gap-3.5">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#eff4ff] text-[#1d4ed8]">
+    <section aria-label="Your account" className="mx-auto w-full max-w-[760px] px-4 py-10 sm:px-6 sm:py-14">
+      <div className="flex items-start gap-4 rounded-3xl border border-[#dbeafe] bg-gradient-to-br from-[#eff6ff] via-white to-white p-5 shadow-[0_14px_40px_rgba(29,78,216,0.08)] sm:p-6">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#1d4ed8] text-white shadow-[0_10px_24px_rgba(29,78,216,0.28)]">
           <ShieldCheck className="h-5 w-5" aria-hidden="true" />
         </span>
         <div>
-          <h1 className="text-[26px] font-bold leading-tight tracking-[-0.02em] text-[#0f172a] sm:text-[30px]">
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.03em] text-[#0f172a] sm:text-[34px]">
             Your account
           </h1>
           <p className="mt-1 text-[14px] leading-relaxed text-[#64748b]">
@@ -338,7 +338,7 @@ export function AccountSection() {
       {phase === 'signed-out' ? (
         <form
           onSubmit={handleRequestLink}
-          className="mt-6 rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"
+          className="mt-6 rounded-3xl border border-[#e5e7eb] bg-white p-5 shadow-[0_16px_45px_rgba(15,23,42,0.07)] sm:p-7"
         >
           <label htmlFor="account-email" className="block text-[13.5px] font-semibold text-[#334155]">
             Email used for your subscription
@@ -357,13 +357,13 @@ export function AccountSection() {
                   setError(null);
                 }}
                 placeholder="you@company.com"
-                className="min-h-[48px] w-full rounded-xl border border-[#e5e7eb] bg-white pl-10 pr-3 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/10"
+                className="min-h-[52px] w-full rounded-xl border border-[#e5e7eb] bg-white pl-10 shadow-inner pr-3 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/10"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1d4ed8] px-5 text-[14.5px] font-semibold text-white transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-[52px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1d4ed8] px-6 shadow-[0_10px_24px_rgba(29,78,216,0.25)] text-[14.5px] font-semibold text-white transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? (
                 <>
@@ -383,11 +383,11 @@ export function AccountSection() {
       ) : (
         <div className="mt-6">
           {subscriptions.length === 0 ? (
-            <div className="rounded-2xl border border-[#e5e7eb] bg-white px-5 py-8 text-center">
+            <div className="rounded-3xl border border-dashed border-[#cbd5e1] bg-white px-5 py-10 text-center">
               <p className="text-[15px] font-semibold text-[#0f172a]">No subscriptions found</p>
               <p className="mx-auto mt-1.5 max-w-[440px] text-[13.5px] leading-relaxed text-[#64748b]">
                 This email does not have an active Comply OS subscription yet. Run a free
-                scan first, then choose Watch or Growth on the Pricing page.
+                scan first, then choose Growth or Business on the Pricing page.
               </p>
             </div>
           ) : (
@@ -403,7 +403,7 @@ export function AccountSection() {
                 return (
                   <li
                     key={subscription.id}
-                    className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                    className="rounded-3xl border border-[#e5e7eb] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.05)] transition hover:shadow-[0_16px_40px_rgba(15,23,42,0.09)] sm:p-6"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -433,7 +433,7 @@ export function AccountSection() {
                         type="button"
                         onClick={() => setConfirmCancelId(subscription.id)}
                         aria-label={`Cancel subscription for ${subscription.domain}`}
-                        className="mt-4 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-[#e5e7eb] bg-white px-4 text-[13.5px] font-semibold text-[#b91c1c] transition hover:border-[#fecaca] hover:bg-[#fef2f2] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#b91c1c]/15"
+                        className="mt-4 inline-flex min-h-[48px] cursor-pointer items-center justify-center rounded-xl border border-[#e5e7eb] bg-white px-4 text-[13.5px] font-semibold text-[#b91c1c] transition hover:border-[#fecaca] hover:bg-[#fef2f2] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#b91c1c]/15"
                       >
                         Cancel subscription
                       </button>
@@ -450,7 +450,7 @@ export function AccountSection() {
                             type="button"
                             disabled={cancelling}
                             onClick={() => void handleCancel(subscription)}
-                            className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#b91c1c] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#b91c1c] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#991b1b] disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {cancelling ? (
                               <>
@@ -465,7 +465,7 @@ export function AccountSection() {
                             type="button"
                             disabled={cancelling}
                             onClick={() => setConfirmCancelId(null)}
-                            className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-[#e5e7eb] bg-white px-4 text-[13.5px] font-semibold text-[#0f172a] transition hover:bg-[#f8fafc] disabled:opacity-60"
+                            className="inline-flex min-h-[48px] cursor-pointer items-center justify-center rounded-xl border border-[#e5e7eb] bg-white px-4 text-[13.5px] font-semibold text-[#0f172a] transition hover:bg-[#f8fafc] disabled:opacity-60"
                           >
                             Keep monitoring
                           </button>
@@ -481,7 +481,7 @@ export function AccountSection() {
           <button
             type="button"
             onClick={handleSignOut}
-            className="mt-5 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl px-2 text-[13.5px] font-semibold text-[#475569] transition hover:text-[#0f172a] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/20"
+            className="mt-5 inline-flex min-h-[48px] cursor-pointer items-center gap-2 rounded-xl px-2 text-[13.5px] font-semibold text-[#475569] transition hover:text-[#0f172a] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/20"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Sign out on this device

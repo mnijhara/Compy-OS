@@ -452,27 +452,27 @@ export default function App() {
   }, [activeNav, externalMode]);
 
   const navBtnClass = (active: boolean) =>
-    `px-3 py-1.5 rounded-lg text-[14px] font-medium transition-colors whitespace-nowrap ${
+    `inline-flex min-h-[40px] items-center px-3.5 py-2 rounded-full text-[14px] font-medium whitespace-nowrap transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 focus-visible:ring-offset-2 ${
       active
-        ? 'bg-[#eff4ff] text-[#1d4ed8]'
-        : 'text-[#64748b] hover:text-[#0f172a] hover:bg-[#f1f5f9]'
+        ? 'bg-[#1d4ed8] text-white shadow-[0_6px_16px_rgba(29,78,216,0.28)]'
+        : 'text-[#475569] hover:text-[#0f172a] hover:bg-white hover:shadow-[0_2px_10px_rgba(15,23,42,0.06)]'
     }`;
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-[#0f172a] flex flex-col">
+    <div className="min-h-screen bg-[linear-gradient(180deg,#eff6ff_0%,#f8fafc_320px,#f8fafc_100%)] text-[#0f172a] antialiased flex flex-col selection:bg-[#bfdbfe]">
       {/* Unified calm top bar matching redesign concept */}
-      <header className="no-print sticky top-0 z-40 h-16 bg-white border-b border-[#e5e7eb]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center gap-4 sm:gap-7">
+      <header className="no-print sticky top-0 z-40 h-[72px] bg-white/85 backdrop-blur-xl backdrop-saturate-150 border-b border-white/60 shadow-[0_1px_0_rgba(15,23,42,0.06),0_12px_32px_rgba(15,23,42,0.05)] supports-[backdrop-filter]:bg-white/75">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center gap-3 sm:gap-6">
           <button
             type="button"
             onClick={handleGoHome}
-            className="shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/30 rounded-md"
+            className="shrink-0 rounded-xl px-1 py-1 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 focus-visible:ring-offset-2"
             aria-label="Comply OS home"
           >
             <BrandLogo size="sm" />
           </button>
 
-          <nav className="hidden md:flex items-center gap-1 flex-1" aria-label="Primary navigation">
+          <nav className="hidden lg:flex items-center gap-1 flex-1 rounded-full border border-[#e5e7eb]/80 bg-[#f8fafc]/80 p-1 shadow-inner" aria-label="Primary navigation">
             <button
               type="button"
               onClick={handleGoHome}
@@ -540,7 +540,7 @@ export default function App() {
               {toolsOpen && (
                 <div
                   role="menu"
-                  className="absolute left-0 top-[calc(100%+6px)] w-72 bg-white border border-[#e5e7eb] rounded-xl shadow-[0_10px_30px_rgba(15,23,42,0.08)] p-1.5 z-50"
+                  className="absolute left-0 top-[calc(100%+10px)] w-80 bg-white/95 backdrop-blur-xl border border-[#e5e7eb] rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.16)] p-2 z-50"
                 >
                   {TOOL_MENU_ITEMS.map((item) => {
                     const Icon = item.icon;
@@ -554,7 +554,7 @@ export default function App() {
                         role="menuitem"
                         type="button"
                         onClick={() => navigateTo(item.id, item.externalMode)}
-                        className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                        className={`w-full flex items-start gap-3 px-3 py-2.5 rounded-xl text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 ${
                           active ? 'bg-[#eff4ff] text-[#1d4ed8]' : 'hover:bg-[#f8fafc] text-[#0f172a]'
                         }`}
                       >
@@ -574,14 +574,14 @@ export default function App() {
             </div>
           </nav>
 
-          <div className="flex-1 md:hidden" />
+          <div className="flex-1 lg:hidden" />
 
           <button
             type="button"
             onClick={() => setIntakeOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium text-[#0f172a] bg-white border border-[#e5e7eb] hover:bg-[#f8fafc] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex min-h-[42px] items-center gap-2 px-4 py-2 text-[13.5px] font-semibold text-white bg-[#0f172a] hover:bg-[#1e293b] rounded-full shadow-[0_8px_20px_rgba(15,23,42,0.18)] transition whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 focus-visible:ring-offset-2"
           >
-            <FolderOpen className="h-3.5 w-3.5 text-[#64748b]" aria-hidden="true" />
+            <FolderOpen className="h-4 w-4" aria-hidden="true" />
             Scan folder
           </button>
 
@@ -589,7 +589,8 @@ export default function App() {
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden p-2 -mr-2 text-[#64748b] hover:text-[#0f172a] rounded-lg"
+            aria-expanded={mobileMenuOpen}
+            className="lg:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[#334155] hover:text-[#0f172a] hover:bg-white rounded-full border border-[#e5e7eb] bg-white/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -598,7 +599,7 @@ export default function App() {
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="no-print md:hidden bg-white border-b border-[#e5e7eb] px-4 py-3 space-y-1">
+        <div className="no-print lg:hidden sticky top-[72px] z-30 max-h-[calc(100dvh-72px)] overflow-y-auto bg-white/95 backdrop-blur-xl border-b border-[#e5e7eb] shadow-[0_24px_50px_rgba(15,23,42,0.10)] px-4 py-4 space-y-1.5">
           <button
             type="button"
             onClick={handleGoHome}
@@ -652,7 +653,7 @@ export default function App() {
                   key={`m-${item.id}-${item.externalMode ?? 'main'}`}
                   type="button"
                   onClick={() => navigateTo(item.id, item.externalMode)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium text-[#334155] hover:bg-[#f8fafc]"
+                  className="w-full flex min-h-[44px] items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-[#334155] hover:bg-[#eff4ff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40"
                 >
                   <Icon className="h-4 w-4 text-[#64748b] shrink-0" aria-hidden="true" />
                   <span>{item.label}</span>
@@ -667,7 +668,7 @@ export default function App() {
                 setMobileMenuOpen(false);
                 setIntakeOpen(true);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-[13px] font-semibold text-white bg-[#1d4ed8] rounded-lg"
+              className="w-full inline-flex min-h-[48px] items-center justify-center gap-2 px-4 py-3 text-[14px] font-semibold text-white bg-[#1d4ed8] hover:bg-[#1e40af] rounded-xl shadow-[0_10px_24px_rgba(29,78,216,0.25)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 focus-visible:ring-offset-2"
             >
               <FolderOpen className="h-4 w-4" aria-hidden="true" />
               Scan local folder
@@ -678,12 +679,12 @@ export default function App() {
 
       {/* Main Content */}
       <main
-        className={`w-full mx-auto px-4 sm:px-6 ${
+        className={`w-full mx-auto px-4 sm:px-6 lg:px-8 ${
           viewMode === 'landing'
-            ? 'max-w-[1200px] py-8 sm:py-10 lg:py-12'
+            ? 'max-w-[1240px] py-10 sm:py-14 lg:py-16'
             : isWideConsole
-              ? 'flex-1 max-w-[1280px] py-7'
-              : 'flex-1 max-w-[1200px] py-8 sm:py-10'
+              ? 'flex-1 max-w-[1320px] py-8 sm:py-10'
+              : 'flex-1 max-w-[1240px] py-8 sm:py-12'
         }`}
       >
         {viewMode === 'landing' ? (
@@ -703,7 +704,7 @@ export default function App() {
         ) : (
           <Suspense
             fallback={
-              <div className="bg-white border border-[#e5e7eb] rounded-xl p-6 text-[13px] text-[#64748b]">
+              <div className="animate-pulse bg-white/80 border border-[#e5e7eb] rounded-2xl p-8 text-[14px] text-[#64748b] shadow-[0_12px_36px_rgba(15,23,42,0.05)]" role="status" aria-live="polite">
                 Loading view...
               </div>
             }
@@ -796,21 +797,21 @@ export default function App() {
       </main>
 
       {/* Quiet minimal footer */}
-      <footer className="no-print border-t border-[#e5e7eb] bg-white mt-12">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-[11.5px]">v1.23.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+      <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
+            <span className="font-mono text-[11.5px]">v1.24.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
-              className="hover:text-[#1d4ed8] transition-colors"
+              className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40"
             >
               Trust, India &amp; pricing
             </button>
             <button
               type="button"
               onClick={() => navigateTo('privacy')}
-              className="hover:text-[#1d4ed8] transition-colors"
+              className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40"
             >
               Zero-upload proof
             </button>
@@ -818,15 +819,15 @@ export default function App() {
               href="https://github.com/mnijhara/Compy-OS"
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-[#1d4ed8] transition-colors"
+              className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40"
             >
               Open source on GitHub
             </a>
-            <button type="button" onClick={() => navigateTo('terms')} className="hover:text-[#1d4ed8] transition-colors">Terms</button>
-            <button type="button" onClick={() => navigateTo('refunds')} className="hover:text-[#1d4ed8] transition-colors">Refunds &amp; cancellation</button>
-            <button type="button" onClick={() => navigateTo('privacyPolicy')} className="hover:text-[#1d4ed8] transition-colors">Privacy</button>
-          </div>
-          <span>Website scans read only public data · Code checks never leave your browser</span>
+            <button type="button" onClick={() => navigateTo('terms')} className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40">Terms</button>
+            <button type="button" onClick={() => navigateTo('refunds')} className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40">Refunds &amp; cancellation</button>
+            <button type="button" onClick={() => navigateTo('privacyPolicy')} className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40">Privacy</button>
+          </nav>
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#dcfce7] bg-[#f0fdf4] px-3 py-1.5 text-[12px] font-medium text-[#166534]"><ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />Website scans read only public data · Code checks never leave your browser</span>
         </div>
       </footer>
 
