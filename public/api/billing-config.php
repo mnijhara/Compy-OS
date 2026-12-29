@@ -15,6 +15,7 @@ declare(strict_types=1);
  *     'RAZORPAY_PLAN_WATCH_ANNUAL' => 'plan_...',
  *     'RAZORPAY_PLAN_GROWTH_MONTHLY' => 'plan_...',
  *     'RAZORPAY_PLAN_GROWTH_ANNUAL' => 'plan_...',
+ *     'SLACK_WEBHOOK_URL' => 'https://hooks.slack.com/services/...', // optional alerts
  *   ];
  *
  * Never commit real secrets to the repository.
@@ -40,7 +41,7 @@ function complyBillingConfig(): array
     foreach ([
         'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET',
         'RAZORPAY_PLAN_WATCH_MONTHLY', 'RAZORPAY_PLAN_WATCH_ANNUAL',
-        'RAZORPAY_PLAN_GROWTH_MONTHLY', 'RAZORPAY_PLAN_GROWTH_ANNUAL',
+        'RAZORPAY_PLAN_GROWTH_MONTHLY', 'RAZORPAY_PLAN_GROWTH_ANNUAL', 'SLACK_WEBHOOK_URL',
     ] as $key) {
         $env = getenv($key);
         if (is_string($env) && $env !== '') {

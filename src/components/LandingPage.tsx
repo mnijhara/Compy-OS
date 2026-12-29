@@ -28,19 +28,19 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
     <div className="pb-4">
       <section className="grid items-center gap-10 pt-4 sm:pt-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:pt-12">
         <div>
-          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#dbe5ff] bg-[#eff4ff] px-3 py-1 text-[12.5px] font-semibold text-[#1d4ed8]"><ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />Zero-upload cybersecurity audit</p>
-          <h1 className="text-[34px] font-bold leading-[1.08] tracking-[-0.03em] text-[#0f172a] sm:text-[48px] lg:text-[54px]">Audit your code, cloud and releases for breach and outage risks — without uploading anything.</h1>
-          <p className="mt-4 max-w-[560px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">50 local rules across code, Docker/Terraform/cloud, mobile, SBOM/CVEs and CI — plus release gates and DPDP Rule 6 / CERT-In evidence. Your code never leaves this browser.</p>
+          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#dbe5ff] bg-[#eff4ff] px-3 py-1 text-[12.5px] font-semibold text-[#1d4ed8]"><ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />Cybersecurity, outage defense & compliance — without uploading your code</p>
+          <h1 className="text-[34px] font-bold leading-[1.08] tracking-[-0.03em] text-[#0f172a] sm:text-[48px] lg:text-[54px]">Trust starts with a 5-second public check. Depth stays on your own machine.</h1>
+          <p className="mt-4 max-w-[560px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">Free quick scan grades your website and email setup in seconds. Then audit code, cloud, dependencies and releases locally with 50 rules — nothing is uploaded — and export DPDP Rule 6 / CERT-In evidence.</p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <button type="button" onClick={onScanFolder} className="inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-xl bg-[#1d4ed8] px-6 text-[15.5px] font-semibold text-white shadow-[0_10px_25px_rgba(29,78,216,0.25)] transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30">Start local audit — free<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
-            <button type="button" onClick={() => onLaunchConsole('workspace')} className="inline-flex min-h-[52px] cursor-pointer items-center rounded-xl border border-[#e5e7eb] bg-white px-5 text-[15px] font-semibold text-[#0f172a] transition hover:border-[#bfdbfe] hover:text-[#1d4ed8]">Open audit workspace</button>
+            <button type="button" onClick={onScanFolder} className="inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-xl bg-[#1d4ed8] px-6 text-[15.5px] font-semibold text-white shadow-[0_10px_25px_rgba(29,78,216,0.25)] transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30">Audit code locally<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+            <button type="button" onClick={() => onLaunchConsole('workspace')} className="inline-flex min-h-[52px] cursor-pointer items-center rounded-xl border border-[#e5e7eb] bg-white px-5 text-[15px] font-semibold text-[#0f172a] transition hover:border-[#bfdbfe] hover:text-[#1d4ed8]">Release gate & CI audit</button>
           </div>
-          <p className="mt-6 text-[12.5px] font-semibold uppercase tracking-[0.07em] text-[#64748b]">Or check the external surface</p>
+          <p className="mt-6 text-[12.5px] font-semibold uppercase tracking-[0.07em] text-[#64748b]">Free quick scan — no signup, no storage</p>
           <form onSubmit={handleSubmit} className="mt-2.5 max-w-[560px]">
             <div className="flex flex-col gap-2 rounded-2xl border border-[#e5e7eb] bg-white p-2 shadow-[0_8px_30px_rgba(15,23,42,0.06)] transition focus-within:border-[#1d4ed8]/60 focus-within:ring-4 focus-within:ring-[#1d4ed8]/10 sm:flex-row">
               <label className="sr-only" htmlFor="quick-scan-url">Website to scan</label>
               <input id="quick-scan-url" type="text" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} value={quickUrl} onChange={(e)=>{setQuickUrl(e.target.value); if(error) setError(null);}} placeholder="yourcompany.com" className="min-h-[48px] min-w-0 flex-1 border-0 bg-transparent px-3 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8]" />
-              <button type="submit" className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#1d4ed8] px-5 text-[15px] font-semibold text-white transition-colors hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30">Check external surface<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+              <button type="submit" className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#1d4ed8] px-5 text-[15px] font-semibold text-white transition-colors hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30">Scan free<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
             </div>
             <label className="mt-3.5 flex cursor-pointer select-none items-start gap-2.5 text-[13.5px] leading-snug text-[#475569]">
               <input type="checkbox" checked={authorized} onChange={(e)=>{setAuthorized(e.target.checked); if(e.target.checked && error?.startsWith('Tick')) setError(null);}} className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#1d4ed8]" />
@@ -49,7 +49,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
             {error && <p role="alert" className="mt-2.5 text-[13.5px] font-medium text-[#b91c1c]">{error}</p>}
           </form>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13.5px] text-[#64748b]">
-            <button type="button" onClick={()=>onAuditWebsite('https://example.com')} className="font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">See a sample external report</button>
+            <button type="button" onClick={()=>onAuditWebsite('https://example.com')} className="font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">See a sample report</button>
             <button type="button" onClick={() => onLaunchConsole('trust')} className="font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline">DPDP / CERT-In mapping</button>
           </div>
           <ul className="mt-8 grid max-w-[560px] grid-cols-1 gap-x-6 gap-y-2.5 min-[420px]:grid-cols-2">
@@ -122,6 +122,28 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
       </section>
 
       <div className="mt-16 lg:mt-24" id="pricing">
+        <section className="py-14" aria-label="What Comply OS covers">
+          <h2 className="text-center text-[26px] font-bold tracking-[-0.01em] text-[#0f172a]">Four pillars, one honest tool</h2>
+          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ['External risk visibility','Headers, TLS, email spoofing protection, exposed paths — one site free, up to 10 in an organisation scan, monitored for drift.'],
+              ['Zero-upload internal security','50 local rules for code, cloud, containers and mobile, offline SBOM/CVEs, git-history secrets and CI audit. Code never leaves your machine.'],
+              ['Board-ready reporting','Plain-English verdicts, versioned scoring, risk acceptance and evidence mapped to DPDP Rule 6, CERT-In, RBI and SEBI.'],
+              ['Trust you can verify','Open-source scanner, strict CSP, SSRF-hardened backend and stated limits. Check the network tab yourself.'],
+            ].map(([title,body]) => (
+              <article key={title} className="rounded-2xl border border-[#e5e7eb] bg-white p-5">
+                <h3 className="text-[15.5px] font-bold text-[#0f172a]">{title}</h3>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#64748b]">{body}</p>
+              </article>
+            ))}
+          </div>
+          <p className="mx-auto mt-6 max-w-[820px] text-center text-[13.5px] leading-relaxed text-[#64748b]">
+            Honest boundaries: Comply OS is not a penetration test and does not replace a formal
+            CERT-In empanelled audit. It helps you find and fix the high-impact basics first, so
+            formal audits are faster, cleaner and cheaper. Vendor Mode lets clients ask software
+            vendors to prove security without sharing their IP.
+          </p>
+        </section>
         <PricingSection compact onScanFree={() => onLaunchConsole('external', 'website')} />
       </div>
     </div>

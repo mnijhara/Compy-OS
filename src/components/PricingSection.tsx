@@ -83,12 +83,12 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
     <section aria-label="Pricing" className={compact ? '' : 'py-4'}>
       <div className="text-center">
         <h2 className="text-[26px] font-bold tracking-[-0.02em] text-[#0f172a] sm:text-[32px]">
-          Free to audit. Paid to stay audit-ready.
+          Free quick scan. Paid platform for depth.
         </h2>
         <p className="mx-auto mt-2 max-w-[620px] text-[15px] leading-relaxed text-[#64748b]">
-          The local audit is free, with no signup and nothing uploaded. Subscriptions keep
-          rulepacks current, gate your releases, preserve team evidence, and watch your
-          external surface between audits.
+          Trust starts with a 5-second public check — free, no signup, no storage. Paid tiers
+          add organisation scan, drift monitoring, local code/SBOM/CI audits, Vendor Mode
+          and board-ready DPDP / CERT-In evidence.
         </p>
         <div className="mt-6 inline-flex items-center rounded-full border border-[#e5e7eb] bg-white p-1" role="group" aria-label="Billing cycle">
           {(['monthly', 'annual'] as BillingCycle[]).map((c) => (

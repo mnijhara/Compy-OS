@@ -2,27 +2,27 @@
 
 ## The model in one line
 
-Comply OS is a **cybersecurity audit tool**, not a website scanner. The
-free local audit is the wedge. **People pay to stay audit-ready** — current
-rulepacks, release gates, team history, evidence packs, and external-surface
-monitoring between audits. Website/organisation checks are the external
-surface of the audit, not the product.
+Per AGENDA.md: **trust starts with a 5-second public check, depth stays on
+the customer's machine.** Free Quick Scan is the entry hook; paid tiers add
+organisation scan, drift monitoring, local code/SBOM/CI audits, Vendor Mode
+and regulatory evidence. Comply OS is a cybersecurity audit platform, not
+only a website scanner.
 
 ## Plans (INR, + GST, annual = 2 months free)
 
 | Plan | Price | Who | Why they pay |
 | --- | --- | --- | --- |
-| Free Audit | Free | Anyone | 50-rule local audit, no signup, nothing uploaded. Acquisition, not revenue. |
-| Pro Audit | ₹499/mo · ₹4,990/yr | Developer / small team (≤3 projects) | Current rulepack, audit history, CI audit, DPDP/CERT-In evidence, external monitoring between audits. |
-| Team Audit | ₹1,999/mo · ₹19,990/yr | Product teams, agencies, multi-site orgs (≤10 projects) | Team seats, shared history/policy, organisation rollup, RBI/SEBI mapping, vendor evidence packs. |
+| Free Quick Scan | Free | Anyone | Single-site grade + fixes, no signup, no storage. Acquisition, not revenue. |
+| Growth | ₹499/mo · ₹4,990/yr | Developer / small team (≤3 projects) | Current rulepack, audit history, CI audit, DPDP/CERT-In evidence, external monitoring between audits. |
+| Business | ₹1,999/mo · ₹19,990/yr | Product teams, agencies, multi-site orgs (≤10 projects) | Team seats, shared history/policy, organisation rollup, RBI/SEBI mapping, vendor evidence packs. |
 | Enterprise | Custom annual | Banks, regulated, air-gapped | Self-hosted, offline rulepack, SSO/RBAC, API/webhooks, SLA. |
 
 Pricing rationale (checked against live Indian competitors, Dec 2026):
 domain/SSL watch tools charge ₹99–₹499/site/mo, agency tiers ₹1,999/mo for
 25 domains, enterprise domain-security suites start ₹2,999/mo. Comply OS
-Pro Audit at ₹499 undercuts enterprise suites while the audit depth
+Growth at ₹499 undercuts enterprise suites while the audit depth
 (code/cloud/SBOM/CI/release gate) stays above commodity expiry pingers;
-Team Audit at ₹1,999 matches agency pricing with DPDP evidence on top. Raise prices
+Business at ₹1,999 matches agency pricing with DPDP evidence on top. Raise prices
 after the first 20 paying customers and real alert stories. Prices live in
 one place: `src/data/plans.ts`.
 
@@ -48,8 +48,8 @@ these until Watch has paying users asking for them.
 1. Create a Razorpay account (business PAN, bank account, GST if registered).
    Enable Subscriptions and UPI Autopay.
 2. In Razorpay Dashboard → Subscriptions → Plans, create 4 plans:
-   Pro Audit monthly ₹499, Pro Audit annual ₹4,990, Team Audit monthly
-   ₹1,999, Team Audit annual ₹19,990 (internal plan ids remain watch/growth). Note each `plan_...` id.
+   Growth monthly ₹499, Growth annual ₹4,990, Business monthly ₹1,999,
+   Business annual ₹19,990 (internal plan ids remain watch/growth). Note each `plan_...` id.
 3. Dashboard → Settings → API Keys: generate live keys.
 4. Dashboard → Webhooks: add `https://complyos.online/api/razorpay-webhook.php`
    with events `subscription.activated`, `subscription.charged`,

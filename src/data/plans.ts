@@ -5,10 +5,11 @@
  * (two months free). Razorpay plan IDs are configured server-side
  * (see MONETIZATION.md); the browser never sees secret keys.
  *
- * Positioning: Comply OS is a cybersecurity AUDIT tool. The free local
- * audit is the wedge; subscriptions pay for current rulepacks, release
- * gates, team history, evidence packs and external-surface monitoring
- * between audits. Website scan is one external check, not the product.
+ * Agenda (see AGENDA.md): trust starts with a 5-second public check,
+ * depth stays on the customer's machine. Free Quick Scan is the entry
+ * hook; paid tiers add organisation scan, monitoring, local code/SBOM/CI
+ * audits, Vendor Mode and regulatory evidence. Comply OS is a
+ * cybersecurity audit platform, not only a website scanner.
  */
 export type PlanId = 'free' | 'watch' | 'growth' | 'enterprise';
 export type BillingCycle = 'monthly' | 'annual';
@@ -27,28 +28,27 @@ export interface Plan {
 export const PLANS: Plan[] = [
   {
     id: 'free',
-    name: 'Free Audit',
-    tagline: 'Audit a codebase locally, right now',
+    name: 'Free Quick Scan',
+    tagline: 'Trust starts with a 5-second public check',
     monthlyInr: 0,
-    domains: 'Local projects, on demand',
+    domains: '1 website, on demand',
     features: [
-      '50 local rules: code, cloud, containers, mobile',
-      'Secrets, injection, XSS, SSRF and outage-risk checks',
-      'Offline SBOM / known-vulnerability check',
-      'Release diff with pass / warn / block verdict',
-      'External website check included',
-      'Nothing uploaded · no signup',
+      'Instant grade A–F with plain-English summary',
+      'Headers, TLS, redirect and email DNS (SPF/DMARC/DKIM)',
+      'Copyable fixes, certificate expiry date',
+      'Try the local code audit in your browser',
+      'No signup · no storage',
     ],
-    cta: 'Audit free',
+    cta: 'Scan free',
   },
   {
     id: 'watch',
-    name: 'Pro Audit',
-    tagline: 'For developers and small teams shipping weekly',
+    name: 'Growth',
+    tagline: 'For SMBs, schools, clinics and small teams',
     monthlyInr: 499,
-    domains: 'Up to 3 projects + 3 domains watched',
+    domains: 'Up to 3 sites + local audits',
     features: [
-      'Everything in Free Audit',
+      'Everything in Free Quick Scan',
       'Always-current rulepack as new CVEs and rules land',
       'Audit history, suppressions and risk acceptance',
       'GitHub Actions CI and branch-protection audit',
@@ -61,24 +61,25 @@ export const PLANS: Plan[] = [
       'Dated PDF report for your board or client',
       'Email support',
     ],
-    cta: 'Start Pro Audit',
+    cta: 'Start Growth',
     highlighted: true,
   },
   {
     id: 'growth',
-    name: 'Team Audit',
-    tagline: 'For product teams, agencies and multi-site organisations',
+    name: 'Business',
+    tagline: 'For groups, agencies and multi-site organisations',
     monthlyInr: 1999,
-    domains: 'Up to 10 projects + 10 domains watched',
+    domains: 'Up to 10 sites + team audits',
     features: [
-      'Everything in Pro Audit',
+      'Everything in Growth',
       'Team seats, shared audit history and policy thresholds',
       'Organisation external-surface rollup, worst site first',
       'RBI / SEBI mapping alongside DPDP and CERT-In',
-      'Vendor and client evidence packs',
+      'Vendor Mode: vendors prove security without sharing IP',
+      'Branded executive & regulatory evidence reports',
       'Priority support (1 business day)',
     ],
-    cta: 'Start Team Audit',
+    cta: 'Start Business',
   },
   {
     id: 'enterprise',

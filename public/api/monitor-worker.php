@@ -637,7 +637,32 @@ function monitorSendEmail(string $to, string $subject, string $body, bool $dryRu
         'Content-Type: text/plain; charset=UTF-8',
         'X-Mailer: ComplyOS-Monitor',
     ]);
-    return @mail($to, $subject, $body, $headers);
+    $sent = @mail($to, $subject, $body, $headers);
+    monitorSendSlack($subject, $body);
+    return $sent;
+}
+
+/** Optional Slack alert mirror (config SLACK_WEBHOOK_URL). Best-effort. */
+function monitorSendSlack(string $subject, string $body): void
+{
+    $url = (string) (complyBillingConfig()['SLACK_WEBHOOK_URL'] ?? '');
+    if ($url === '' || !str_starts_with($url, 'https://hooks.slack.com/')) {
+        return;
+    }
+    $payload = json_encode(['text' => '*' . $subject . "*\n" . mb_substr($body, 0, 2500)]);
+    $ch = curl_init($url);
+    if ($ch === false) {
+        return;
+    }
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+    ]);
+    @curl_exec($ch);
+    curl_close($ch);
 }
 
 // ---------------------------------------------------------------------------

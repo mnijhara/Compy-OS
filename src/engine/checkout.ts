@@ -88,7 +88,7 @@ export async function startCheckout(input: {
     key: data.keyId,
     subscription_id: data.subscriptionId,
     name: 'Comply OS',
-    description: `${input.plan === 'watch' ? 'Pro Audit' : 'Team Audit'} plan (${input.cycle})`,
+    description: `${input.plan === 'watch' ? 'Growth' : 'Business'} plan (${input.cycle})`,
     prefill: { email: input.email },
     notes: { domain: input.domain, plan: input.plan, cycle: input.cycle },
     theme: { color: '#1d4ed8' },
