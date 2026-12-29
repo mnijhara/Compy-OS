@@ -571,7 +571,12 @@ export default function App() {
             </div>
           </nav>
 
-          <div className="flex-1 lg:hidden" />
+          {/* Mobile quick nav — important destinations visible next to logo, not hidden in menu */}
+          <nav className="flex flex-1 items-center justify-end gap-1 lg:hidden" aria-label="Quick navigation">
+            <button type="button" onClick={() => navigateTo('external', 'website')} aria-current={isWebsiteActive ? 'page' : undefined} className={`inline-flex min-h-[40px] items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 min-[420px]:px-3.5 min-[420px]:text-[13.5px] ${isWebsiteActive ? 'bg-[#1d4ed8] text-white' : 'text-[#334155] hover:bg-white'}`}>Scan</button>
+            <button type="button" onClick={() => navigateTo('pricing')} aria-current={isPricingActive ? 'page' : undefined} className={`inline-flex min-h-[40px] items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 min-[420px]:px-3.5 min-[420px]:text-[13.5px] ${isPricingActive ? 'bg-[#1d4ed8] text-white' : 'text-[#334155] hover:bg-white'}`}>Pricing</button>
+            <button type="button" onClick={() => navigateTo('account')} className="hidden min-h-[40px] items-center whitespace-nowrap rounded-full px-3.5 text-[13.5px] font-semibold text-[#334155] transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 min-[520px]:inline-flex">Sign in</button>
+          </nav>
 
 
           <button
@@ -796,7 +801,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.26.1 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.26.2 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
