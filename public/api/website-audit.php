@@ -688,11 +688,166 @@ function inspectHttpToHttpsRedirect(string $host, string $ip, float $startTime):
     return null;
 }
 
+
+/**
+ * Subdomain discovery via certificate transparency (crt.sh).
+ * Fixed host only (SSRF-safe); domain is the already-validated registrable
+ * domain. Fail-soft: any error returns an empty array.
+ * @return string[] up to 50 validated subdomains, sorted
+ */
+function discoverSubdomains(string $host): array {
+    try {
+        $domain = extractRegistrableDomain($host);
+        $url = 'https://crt.sh/?q=' . rawurlencode('%.' . $domain) . '&output=json';
+        $ch = curl_init($url);
+        if ($ch === false) return [];
+        $body = '';
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_USERAGENT => 'ComplyOS-PassiveAuditor/1.7 (+https://complyos.online)',
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$body): int {
+                if (strlen($body) > 2097152) return 0; // cap 2MB
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($code !== 200 || $body === '') return [];
+        $rows = json_decode($body, true);
+        if (!is_array($rows)) return [];
+        $found = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $names = [];
+            if (isset($row['name_value']) && is_string($row['name_value'])) {
+                $names = preg_split('/\s+/', $row['name_value']) ?: [];
+            }
+            if (isset($row['common_name']) && is_string($row['common_name'])) {
+                $names[] = $row['common_name'];
+            }
+            foreach ($names as $name) {
+                $name = strtolower(rtrim(trim($name), '.'));
+                if (str_starts_with($name, '*.')) $name = substr($name, 2);
+                if ($name === '' || $name === $domain) continue;
+                if (!str_ends_with($name, '.' . $domain)) continue;
+                if (!preg_match('/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/', $name)) continue;
+                $found[$name] = true;
+                if (count($found) >= 50) break 2;
+            }
+        }
+        $list = array_keys($found);
+        sort($list, SORT_STRING);
+        return array_slice($list, 0, 50);
+    } catch (Throwable) {
+        return [];
+    }
+}
+
+/**
+ * Cookie deep review from (already value-redacted) Set-Cookie headers.
+ * @param string[] $blocks raw header blocks
+ * @return array<int, array{name:string,missing:string[],secure:bool,httpOnly:bool,sameSite:?string}>
+ */
+function reviewCookies(array $blocks): array {
+    $findings = [];
+    $seen = [];
+    foreach ($blocks as $block) {
+        foreach (preg_split('/\r?\n/', $block) ?: [] as $line) {
+            if (stripos($line, 'set-cookie:') !== 0) continue;
+            $value = trim(substr($line, strlen('set-cookie:')));
+            $parts = array_map('trim', explode(';', $value));
+            $first = $parts[0] ?? '';
+            $eq = strpos($first, '=');
+            $name = $eq === false ? $first : trim(substr($first, 0, $eq));
+            if ($name === '' || isset($seen[strtolower($name)])) continue;
+            $seen[strtolower($name)] = true;
+            $secure = false;
+            $httpOnly = false;
+            $sameSite = null;
+            foreach (array_slice($parts, 1) as $attr) {
+                $lower = strtolower($attr);
+                if ($lower === 'secure') $secure = true;
+                elseif ($lower === 'httponly') $httpOnly = true;
+                elseif (str_starts_with($lower, 'samesite=')) $sameSite = trim(substr($attr, strlen('samesite=')));
+            }
+            $missing = [];
+            if (!$secure) $missing[] = 'Secure';
+            if (!$httpOnly) $missing[] = 'HttpOnly';
+            if ($sameSite === null || $sameSite === '') $missing[] = 'SameSite';
+            if (count($missing) > 0) {
+                $findings[] = [
+                    'name' => $name,
+                    'missing' => $missing,
+                    'secure' => $secure,
+                    'httpOnly' => $httpOnly,
+                    'sameSite' => $sameSite,
+                ];
+            }
+        }
+    }
+    return $findings;
+}
+
+/**
+ * CSP deep review of the last Content-Security-Policy header seen.
+ * @param string[] $blocks raw header blocks
+ * @return array<int, array{issue:string,directive:?string,detail:string}>
+ */
+function reviewCsp(array $blocks): array {
+    $csp = null;
+    foreach ($blocks as $block) {
+        foreach (preg_split('/\r?\n/', $block) ?: [] as $line) {
+            if (stripos($line, 'content-security-policy:') === 0) {
+                $csp = trim(substr($line, strlen('content-security-policy:')));
+            }
+        }
+    }
+    if ($csp === null || $csp === '') {
+        return [['issue' => 'missing-csp', 'directive' => null, 'detail' => 'No Content-Security-Policy header']];
+    }
+    $directives = [];
+    foreach (explode(';', $csp) as $part) {
+        $tokens = preg_split('/\s+/', trim($part)) ?: [];
+        if (count($tokens) === 0 || $tokens[0] === '') continue;
+        $directives[strtolower($tokens[0])] = array_slice($tokens, 1);
+    }
+    $findings = [];
+    foreach ($directives as $directive => $sources) {
+        foreach ($sources as $source) {
+            $lower = strtolower($source);
+            if ($lower === "'unsafe-inline'") {
+                $findings[] = ['issue' => 'unsafe-inline', 'directive' => $directive, 'detail' => "{$directive} allows 'unsafe-inline'"];
+            } elseif ($lower === "'unsafe-eval'") {
+                $findings[] = ['issue' => 'unsafe-eval', 'directive' => $directive, 'detail' => "{$directive} allows 'unsafe-eval'"];
+            } elseif ($source === '*') {
+                $findings[] = ['issue' => 'wildcard-source', 'directive' => $directive, 'detail' => "{$directive} allows wildcard * sources"];
+            }
+        }
+    }
+    foreach (['default-src', 'object-src', 'base-uri', 'frame-ancestors'] as $required) {
+        if (!isset($directives[$required])) {
+            $findings[] = ['issue' => 'missing-directive', 'directive' => $required, 'detail' => "Missing {$required} directive"];
+        }
+    }
+    return $findings;
+}
+
 $dnsInfo = inspectEmailDns($finalTarget['host']);
 $exposedPaths = inspectExposedPaths($finalOrigin, $startTime);
 $httpRedirectsToHttps = $finalTarget['scheme'] === 'https'
     ? inspectHttpToHttpsRedirect($finalTarget['host'], $finalTarget['ip'], $startTime)
     : null;
+$subdomains = discoverSubdomains($finalTarget['host']);
+$cookieFindings = reviewCookies($blocks);
+$cspFindings = reviewCsp($blocks);
 
 respondJson(200, [
     'tool' => 'Comply OS Website Audit',
@@ -710,4 +865,7 @@ respondJson(200, [
     'robotsTxt' => $robotsTxt,
     'dns' => $dnsInfo,
     'exposedPaths' => $exposedPaths,
+    'subdomains' => $subdomains,
+    'cookieFindings' => $cookieFindings,
+    'cspFindings' => $cspFindings,
 ]);

@@ -152,6 +152,7 @@ export interface WebsiteAuditResult {
   tlsIssuer?: string;
   httpRedirectsToHttps?: boolean | null;
   dns?: EmailDnsInfo | null;
+  subdomains?: string[];
   headerResult: HeaderAuditResult;
   findings: ExternalFinding[];
   passedChecks: string[];
@@ -334,6 +335,9 @@ export interface LiveWebsiteSnapshotPayload {
   robotsTxt: string;
   dns?: EmailDnsInfo | null;
   exposedPaths?: ExposedPathHit[];
+  subdomains?: string[];
+  cookieFindings?: Array<{ name: string; missing: string[] }>;
+  cspFindings?: Array<{ issue: string; directive: string | null; detail: string }>;
 }
 
 function parseExposedPathsPayload(raw: unknown): ExposedPathHit[] {
@@ -427,6 +431,9 @@ export async function runLiveWebsiteAudit(
       robotsTxt: typeof parsed.robotsTxt === 'string' ? parsed.robotsTxt : '',
       dns: parseEmailDnsPayload(parsed.dns),
       exposedPaths: parseExposedPathsPayload(parsed.exposedPaths),
+      subdomains: Array.isArray(parsed.subdomains) ? parsed.subdomains.filter((x): x is string => typeof x === 'string').slice(0, 50) : [],
+      cookieFindings: Array.isArray(parsed.cookieFindings) ? (parsed.cookieFindings as Array<{ name: string; missing: string[] }>) : [],
+      cspFindings: Array.isArray(parsed.cspFindings) ? (parsed.cspFindings as Array<{ issue: string; directive: string | null; detail: string }>) : [],
     };
     return {
       ok: true,
@@ -599,6 +606,9 @@ export function auditWebsiteSnapshot(input: {
   robotsTxt?: string;
   dns?: EmailDnsInfo | null;
   exposedPaths?: ExposedPathHit[];
+  subdomains?: string[];
+  cookieFindings?: Array<{ name: string; missing: string[] }>;
+  cspFindings?: Array<{ issue: string; directive: string | null; detail: string }>;
 }): WebsiteAuditResult {
   const checkedUrl = validateAuditUrl(input.targetUrl);
   const url = checkedUrl.valid ? checkedUrl.url : input.targetUrl.trim();
@@ -616,6 +626,9 @@ export function auditWebsiteSnapshot(input: {
   let effectiveRobotsTxt = input.robotsTxt?.trim() || '';
   let effectiveDns: EmailDnsInfo | null = input.dns ?? null;
   let effectiveExposedPaths: ExposedPathHit[] = input.exposedPaths ?? [];
+  let effectiveSubdomains: string[] = input.subdomains ?? [];
+  let effectiveCookieFindings = input.cookieFindings ?? [];
+  let effectiveCspFindings = input.cspFindings ?? [];
 
   // Allow directly pasting JSON output from comply-os-web-audit.mjs or /api/website-audit.php
   if (effectiveRaw.startsWith('{')) {
@@ -654,6 +667,15 @@ export function auditWebsiteSnapshot(input: {
       if (effectiveExposedPaths.length === 0 && parsed.exposedPaths) {
         effectiveExposedPaths = parseExposedPathsPayload(parsed.exposedPaths);
       }
+      if (effectiveSubdomains.length === 0 && Array.isArray(parsed.subdomains)) {
+        effectiveSubdomains = parsed.subdomains.filter((x): x is string => typeof x === 'string').slice(0, 50);
+      }
+      if (effectiveCookieFindings.length === 0 && Array.isArray(parsed.cookieFindings)) {
+        effectiveCookieFindings = parsed.cookieFindings as typeof effectiveCookieFindings;
+      }
+      if (effectiveCspFindings.length === 0 && Array.isArray(parsed.cspFindings)) {
+        effectiveCspFindings = parsed.cspFindings as typeof effectiveCspFindings;
+      }
     } catch {
       // Treat as raw headers text if not valid JSON
     }
@@ -673,6 +695,21 @@ export function auditWebsiteSnapshot(input: {
 
   const headerResult = auditSecurityHeaders(finalHeaderBlock);
   const findings: ExternalFinding[] = headerResult.findings.map(mapHeaderFinding);
+  for (const cf of effectiveCookieFindings) {
+    findings.push({ id: `cookie-${cf.name}`, code: 'WEB-COOKIE-001', source: 'headers', severity: 'medium',
+      title: `Cookie "${cf.name}" missing ${cf.missing.join(', ')}`,
+      observed: `Set-Cookie ${cf.name} lacks ${cf.missing.join(', ')}`,
+      impact: 'Session cookies without Secure/HttpOnly/SameSite are easier to steal or abuse cross-site.',
+      remediation: 'Set Secure; HttpOnly; SameSite=Lax (or Strict) on session cookies.' });
+  }
+  for (const cf of effectiveCspFindings) {
+    if (cf.issue === 'missing-csp') continue; // already covered by header checks
+    findings.push({ id: `csp-${cf.issue}-${cf.directive ?? 'policy'}`, code: 'WEB-CSP-001', source: 'headers', severity: cf.issue.startsWith('unsafe') || cf.issue === 'wildcard-source' ? 'high' : 'low',
+      title: `Content-Security-Policy: ${cf.issue}${cf.directive ? ` (${cf.directive})` : ''}`,
+      observed: cf.detail,
+      impact: 'Weak CSP lets injected scripts run and data leave to arbitrary origins.',
+      remediation: 'Remove unsafe-inline/unsafe-eval and wildcards; set default-src, object-src, base-uri and frame-ancestors.' });
+  }
   const passedChecks: string[] = [...headerResult.passedChecks];
 
   // HTTPS scheme check
@@ -1175,6 +1212,7 @@ export function auditWebsiteSnapshot(input: {
     tlsIssuer: effectiveTlsIssuer || undefined,
     httpRedirectsToHttps: effectiveHttpRedirect,
     dns: effectiveDns,
+    subdomains: effectiveSubdomains,
     headerResult,
     findings,
     passedChecks,

@@ -11,7 +11,7 @@ interface LandingPageProps {
   onScanFolder: () => void;
   onAuditWebsite: (url: string) => void;
 }
-const TRUST_POINTS = ['Code never leaves your browser','50 breach + outage rules','Release gate: pass / warn / block','DPDP & CERT-In evidence export'];
+const TRUST_POINTS = ['Code never leaves your browser','80 breach + outage rules','Release gate: pass / warn / block','DPDP & CERT-In evidence export'];
 
 export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: LandingPageProps) {
   const [quickUrl, setQuickUrl] = useState('');
@@ -39,7 +39,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           <form onSubmit={handleSubmit} className="mt-2.5 max-w-[560px]">
             <div className="flex flex-col gap-2 rounded-2xl border border-[#e5e7eb] bg-white p-2 shadow-[0_8px_30px_rgba(15,23,42,0.06)] transition focus-within:border-[#1d4ed8]/60 focus-within:ring-4 focus-within:ring-[#1d4ed8]/10 sm:flex-row">
               <label className="sr-only" htmlFor="quick-scan-url">Website to scan</label>
-              <input id="quick-scan-url" type="text" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} value={quickUrl} onChange={(e)=>{setQuickUrl(e.target.value); if(error) setError(null);}} placeholder="yourcompany.com" className="min-h-[48px] min-w-0 flex-1 border-0 bg-transparent px-3 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8]" />
+              <input id="quick-scan-url" type="text" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} value={quickUrl} onChange={(e)=>{setQuickUrl(e.target.value); if(error) setError(null);}} placeholder="Enter your website — e.g. your-domain.in" className="min-h-[48px] min-w-0 flex-1 border-0 bg-transparent px-3 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8]" />
               <button type="submit" className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#1d4ed8] px-5 text-[15px] font-semibold text-white transition-colors hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30">Scan free<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
             </div>
             <label className="mt-3.5 flex cursor-pointer select-none items-start gap-2.5 text-[13.5px] leading-snug text-[#475569]">
@@ -49,9 +49,17 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
             {error && <p role="alert" className="mt-2.5 text-[13.5px] font-medium text-[#b91c1c]">{error}</p>}
           </form>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13.5px] text-[#64748b]">
-            <button type="button" onClick={()=>onAuditWebsite('https://example.com')} className="font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">See a sample report</button>
+            <button type="button" onClick={()=>onLaunchConsole('external','website')} className="font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">See a sample report</button>
             <button type="button" onClick={() => onLaunchConsole('trust')} className="font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline">DPDP / CERT-In mapping</button>
           </div>
+          <dl className="mt-8 grid max-w-[560px] grid-cols-3 gap-3 text-center">
+            {[['80','local rules'],['5 sec','free quick scan'],['0','code uploaded']].map(([v,l]) => (
+              <div key={l} className="rounded-xl border border-[#e5e7eb] bg-white px-2 py-3">
+                <dt className="order-2 mt-0.5 block text-[11.5px] font-medium text-[#64748b]">{l}</dt>
+                <dd className="text-[20px] font-bold tabular-nums text-[#0f172a]">{v}</dd>
+              </div>
+            ))}
+          </dl>
           <ul className="mt-8 grid max-w-[560px] grid-cols-1 gap-x-6 gap-y-2.5 min-[420px]:grid-cols-2">
             {TRUST_POINTS.map((point)=>(<li key={point} className="flex items-center gap-2 text-[13.5px] font-medium text-[#334155]"><CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803d]" aria-hidden="true" />{point}</li>))}
           </ul>

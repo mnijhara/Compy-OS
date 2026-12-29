@@ -50,6 +50,7 @@ import {
   type WebsiteAuditResult,
 } from '../engine/liveAudit';
 import type { AuditReport, FindingSeverity } from '../engine/types';
+import { buildShareLink } from '../engine/shareLink';
 import type { ExternalAuditState } from '../utils/storage';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { DetailedAuditCard } from './DetailedAuditCard';
@@ -716,7 +717,7 @@ export function ExternalAuditView({
                     patchState({ targetUrl: e.target.value });
                     if (webScanError) setWebScanError(null);
                   }}
-                  placeholder="yourcompany.com"
+                  placeholder="Enter your website"
                   aria-label="Website URL"
                   className="flex-1 min-w-0 px-3 py-2 text-[15px] text-[#0f172a] bg-white border border-[#e5e7eb] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]/15 focus:border-[#1d4ed8]"
                 />
@@ -808,6 +809,12 @@ export function ExternalAuditView({
                 <p className="text-[15px] text-[#64748b] mt-0.5 leading-snug">
                   {buildResultHeadline(webResult)}
                 </p>
+                {webResult.subdomains && webResult.subdomains.length > 0 && (
+                  <p className="text-[12.5px] text-[#64748b] mt-1.5 leading-snug">
+                    {webResult.subdomains.length} subdomains found via certificate transparency:{' '}
+                    {webResult.subdomains.slice(0, 6).join(', ')}{webResult.subdomains.length > 6 ? '…' : ''}
+                  </p>
+                )}
               </div>
               <div className="no-print flex items-center gap-2 shrink-0 w-full sm:w-auto">
                 <button
@@ -823,6 +830,21 @@ export function ExternalAuditView({
                 >
                   <RefreshCw className="h-3.5 w-3.5 text-[#64748b]" />
                   Rescan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const link = buildShareLink(window.location.origin + window.location.pathname, {
+                      domain: webResult.hostname, grade: webResult.grade, score: webResult.score,
+                      date: new Date().toISOString(),
+                      topFindings: webResult.findings.slice(0, 5).map((f) => ({ title: f.title, severity: f.severity })),
+                    });
+                    void navigator.clipboard?.writeText(link);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[13px] font-medium text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
+                  title="Copy a redacted, expiring share link (30 days, no server storage)"
+                >
+                  Copy share link
                 </button>
                 <div className="relative" ref={dlMenuRef}>
                   <button

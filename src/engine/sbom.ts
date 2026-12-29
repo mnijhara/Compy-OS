@@ -33,6 +33,8 @@ export interface DependencyFinding {
   severity: FindingSeverity;
   manifestPath: string;
   summary: string;
+  /** True when the CVE is in the curated offline CISA KEV snapshot. */
+  kevListed?: boolean;
 }
 
 export interface SbomScanResult {
@@ -70,6 +72,50 @@ const OFFLINE_ADVISORIES: DependencyAdvisory[] = [
   { ruleCode: 'DEP-NET-001', ecosystem: 'nuget', packageName: 'Newtonsoft.Json', affectedBelow: '13.0.1', cve: 'CVE-2024-21907', severity: 'high', summary: 'Stack overflow / DoS on deeply nested JSON in Newtonsoft.Json < 13.0.1.', fixedIn: '13.0.1' },
   { ruleCode: 'DEP-NET-002', ecosystem: 'nuget', packageName: 'System.Text.Encodings.Web', affectedBelow: '5.0.1', cve: 'CVE-2021-26701', severity: 'critical', summary: 'Remote code execution in older System.Text.Encodings.Web.', fixedIn: '5.0.1' },
 ];
+
+/**
+ * Curated offline snapshot of CISA Known Exploited Vulnerabilities (KEV) —
+ * CVEs with confirmed exploitation in the wild. Bundled, never fetched:
+ * zero-upload means no network call at scan time. Refresh this set with
+ * each rulepack release from the public KEV catalog.
+ */
+export const KEV_CVES: ReadonlySet<string> = new Set([
+  // Bundled-advisory CVEs confirmed in KEV
+  'CVE-2021-44228', // Log4Shell (log4j-core)
+  'CVE-2022-22965', // Spring4Shell (spring-beans)
+  // Related Log4j / Spring exploitation chain
+  'CVE-2021-45046', 'CVE-2021-45105', 'CVE-2021-44832',
+  'CVE-2022-22963', 'CVE-2022-22947',
+  // Widely exploited library / framework flaws
+  'CVE-2017-5638',  // Apache Struts2 RCE (Equifax)
+  'CVE-2023-46604', // Apache ActiveMQ RCE
+  'CVE-2024-23897', // Jenkins arbitrary file read
+  'CVE-2024-27198', // JetBrains TeamCity auth bypass
+  'CVE-2024-4577',  // PHP CGI argument injection
+  'CVE-2023-34362', // MOVEit Transfer SQLi
+  'CVE-2023-44487', // HTTP/2 rapid reset
+  // Edge / VPN / appliance exploitation wave
+  'CVE-2024-3400',  // Palo Alto PAN-OS command injection
+  'CVE-2024-21887', 'CVE-2023-46805', // Ivanti Connect Secure
+  'CVE-2025-0282',  // Ivanti Connect Secure stack overflow
+  'CVE-2025-53770', // SharePoint ToolShell RCE
+  'CVE-2025-61882', // Oracle E-Business Suite RCE
+  // OS privilege escalation staples
+  'CVE-2021-3156',  // sudo Baron Samedit
+  'CVE-2022-0847',  // Dirty Pipe
+  'CVE-2021-4034',  // PwnKit
+]);
+
+export function isKevListed(cve: string): boolean {
+  return KEV_CVES.has(cve.trim().toUpperCase());
+}
+
+/** Sort priority: 0 = actively exploited (patch first), 1 = standard. */
+export function kevPriority(cve: string): number {
+  return isKevListed(cve) ? 0 : 1;
+}
+
+export const KEV_PATCH_FIRST_LABEL = 'Actively exploited (CISA KEV) — patch first';
 
 function cleanVersion(raw: string): string {
   return raw.trim().replace(/^[\^~>=<v\s]+/i, '').split(/[,\s|]/)[0] ?? '';
@@ -233,14 +279,22 @@ export function scanDependenciesAndSbom(files: LocalFile[]): SbomScanResult {
           fixedIn: adv.fixedIn,
           severity: adv.severity,
           manifestPath: comp.manifestPath,
-          summary: adv.summary,
+          kevListed: isKevListed(adv.cve),
+          summary: isKevListed(adv.cve)
+            ? `${KEV_PATCH_FIRST_LABEL}. ${adv.summary}`
+            : adv.summary,
         });
       }
     }
   }
 
   const order: Record<FindingSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
-  findings.sort((a, b) => order[a.severity] - order[b.severity]);
+  findings.sort(
+    (a, b) =>
+      kevPriority(a.cve) - kevPriority(b.cve) ||
+      order[a.severity] - order[b.severity] ||
+      a.cve.localeCompare(b.cve)
+  );
 
   return {
     components,
@@ -277,9 +331,12 @@ export function exportCycloneDxSbomJson(scan: SbomScanResult, projectName: strin
         id: f.cve,
         ratings: [{ severity: f.severity }],
         description: f.summary,
-        recommendation: `Upgrade ${f.packageName} to >= ${f.fixedIn}`,
+        recommendation: f.kevListed
+          ? `${KEV_PATCH_FIRST_LABEL}: upgrade ${f.packageName} to >= ${f.fixedIn}`
+          : `Upgrade ${f.packageName} to >= ${f.fixedIn}`,
         properties: [
           { name: 'complyos:ruleCode', value: f.ruleCode },
+          { name: 'complyos:cisaKevListed', value: String(f.kevListed ?? isKevListed(f.cve)) },
           { name: 'complyos:dpdpRule6', value: mapRuleCodeToFrameworks(f.ruleCode).dpdpRule6 },
         ],
       })),
