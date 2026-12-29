@@ -4,6 +4,7 @@ import { validateAuditUrl } from '../engine/liveAudit';
 import { BUILTIN_RULES } from '../engine/rules';
 import type { NavSection } from '../App';
 import type { ExternalAuditMode } from './ExternalAuditView';
+import { PricingSection } from './PricingSection';
 
 interface LandingPageProps {
   onLaunchConsole: (initialTab?: NavSection, externalMode?: ExternalAuditMode) => void;
@@ -114,6 +115,10 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           <p className="mt-3 text-center text-[12.5px] text-slate-400">Start with the free website scan. Monitoring plans are shown after your result.</p>
         </aside>
       </section>
+
+      <div className="mt-16 lg:mt-24" id="pricing">
+        <PricingSection compact onScanFree={() => onLaunchConsole('external', 'website')} />
+      </div>
     </div>
   );
 }

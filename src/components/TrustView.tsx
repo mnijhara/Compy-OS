@@ -234,10 +234,10 @@ export function TrustView() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-slate-900">
-            Indicative Pilot Pricing (₹ INR) &amp; Target Support SLAs
+            Subscription Pricing (₹ INR) &amp; Target Support SLAs
           </h2>
           <span className="text-[11px] text-slate-500">
-            Indicative tiers for early adopters — request a final quote below.
+            See the Pricing page to subscribe. Prices exclude GST; annual plans get two months free.
           </span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -253,8 +253,8 @@ export function TrustView() {
           </div>
 
           <div className="bg-[#EEF4FF]/60 border-2 border-[#BFDBFE] rounded-xl p-5 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-[#1D4ED8]">SMB &amp; Growth Pilot</div>
-            <div className="text-2xl font-bold text-slate-900">₹4,999 <span className="text-xs font-normal text-slate-600">/ mo (indicative)</span></div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-[#1D4ED8]">Watch &amp; Growth</div>
+            <div className="text-2xl font-bold text-slate-900">₹999 <span className="text-xs font-normal text-slate-600">/ mo Watch · ₹2,999 Growth</span></div>
             <ul className="space-y-1.5 text-xs text-slate-700">
               <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Org Scan (up to 10 sites) &amp; scheduled monitoring</li>
               <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Local code, SBOM &amp; GitHub / CI audits</li>

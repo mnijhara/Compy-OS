@@ -57,6 +57,7 @@ import { ExternalAuditView, type ExternalAuditMode } from './components/External
 import { LocalIntakeModal } from './components/LocalIntakeModal';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
+import { PricingSection } from './components/PricingSection';
 
 const RolloutGateView = lazy(() =>
   import('./components/RolloutGateView').then((m) => ({ default: m.RolloutGateView }))
@@ -85,6 +86,7 @@ export type NavSection =
   | 'policy'
   | 'history'
   | 'privacy'
+  | 'pricing'
   | 'trust';
 
 const TOOL_MENU_ITEMS: {
@@ -425,8 +427,10 @@ export default function App() {
   const isHomeActive = viewMode === 'landing';
   const isWebsiteActive = viewMode === 'console' && activeNav === 'external' && externalMode === 'website';
   const isOrgActive = viewMode === 'console' && activeNav === 'external' && externalMode === 'org';
+  const isPricingActive = viewMode === 'console' && activeNav === 'pricing';
   const isToolsActive =
     viewMode === 'console' &&
+    activeNav !== 'pricing' &&
     !(activeNav === 'external' && (externalMode === 'website' || externalMode === 'org'));
 
   const isWideConsole =
@@ -482,6 +486,14 @@ export default function App() {
               className={navBtnClass(isOrgActive)}
             >
               Organisation scan
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('pricing')}
+              aria-current={isPricingActive ? 'page' : undefined}
+              className={navBtnClass(isPricingActive)}
+            >
+              Pricing
             </button>
 
             <div className="relative" ref={toolsRef}>
@@ -581,6 +593,13 @@ export default function App() {
             className={`w-full text-left ${navBtnClass(isOrgActive)}`}
           >
             Organisation scan
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('pricing')}
+            className={`w-full text-left ${navBtnClass(isPricingActive)}`}
+          >
+            Pricing
           </button>
           <div className="pt-2 mt-2 border-t border-[#e5e7eb] space-y-0.5">
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
@@ -726,6 +745,7 @@ export default function App() {
                 onRestoreBackup={handleRestoreBackup}
               />
             )}
+            {activeNav === 'pricing' && (<PricingSection onScanFree={() => navigateTo('external', 'website')} />)}
             {activeNav === 'trust' && <TrustView />}
           </Suspense>
         )}
@@ -735,7 +755,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white mt-12">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-[11.5px]">v1.16.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.17.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
