@@ -483,14 +483,6 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('workspace')}
-              aria-current={viewMode === 'console' && activeNav === 'workspace' ? 'page' : undefined}
-              className={navBtnClass(viewMode === 'console' && activeNav === 'workspace')}
-            >
-              Code audit
-            </button>
-            <button
-              type="button"
               onClick={() => navigateTo('external', 'website')}
               aria-current={isWebsiteActive ? 'page' : undefined}
               className={navBtnClass(isWebsiteActive)}
@@ -519,7 +511,7 @@ export default function App() {
               aria-current={viewMode === 'console' && activeNav === 'account' ? 'page' : undefined}
               className={navBtnClass(viewMode === 'console' && activeNav === 'account')}
             >
-              Account
+              Sign in
             </button>
 
             <div className="relative" ref={toolsRef}>
@@ -576,14 +568,6 @@ export default function App() {
 
           <div className="flex-1 lg:hidden" />
 
-          <button
-            type="button"
-            onClick={() => setIntakeOpen(true)}
-            className="hidden sm:inline-flex min-h-[42px] items-center gap-2 px-4 py-2 text-[13.5px] font-semibold text-white bg-[#0f172a] hover:bg-[#1e293b] rounded-full shadow-[0_8px_20px_rgba(15,23,42,0.18)] transition whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 focus-visible:ring-offset-2"
-          >
-            <FolderOpen className="h-4 w-4" aria-hidden="true" />
-            Scan folder
-          </button>
 
           <button
             type="button"
@@ -800,7 +784,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.24.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.25.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
@@ -824,6 +808,8 @@ export default function App() {
               Open source on GitHub
             </a>
             <button type="button" onClick={() => navigateTo('terms')} className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40">Terms</button>
+            <a href="mailto:hello@complyos.online" className="hover:text-[#1d4ed8] transition-colors">hello@complyos.online</a>
+            <span>© 2026 Comply OS</span>
             <button type="button" onClick={() => navigateTo('refunds')} className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40">Refunds &amp; cancellation</button>
             <button type="button" onClick={() => navigateTo('privacyPolicy')} className="rounded-md px-1 py-0.5 hover:text-[#1d4ed8] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40">Privacy</button>
           </nav>

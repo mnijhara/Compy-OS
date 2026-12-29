@@ -10,7 +10,7 @@ interface PricingSectionProps {
 }
 
 export function PricingSection({ onScanFree, compact = false }: PricingSectionProps) {
-  const [cycle, setCycle] = useState<BillingCycle>('annual');
+  const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [selected, setSelected] = useState<Plan | null>(null);
   const [email, setEmail] = useState('');
   const [domain, setDomain] = useState('');
