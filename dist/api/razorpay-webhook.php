@@ -11,7 +11,9 @@ declare(strict_types=1);
  *
  * Configure in Razorpay Dashboard → Webhooks:
  *   URL:    https://complyos.online/api/razorpay-webhook.php
- *   Events: subscription.activated, subscription.charged,
+ *   Events: subscription.authenticated, subscription.activated,
+ *           subscription.charged, subscription.pending,
+ *           subscription.paused, subscription.resumed,
  *           subscription.cancelled, subscription.halted,
  *           subscription.completed, payment.failed
  */
@@ -54,8 +56,12 @@ if (!is_array($payment)) {
 $notes = is_array($entity['notes'] ?? null) ? $entity['notes'] : [];
 
 $statusByEvent = [
+    'subscription.authenticated' => 'authenticated',
     'subscription.activated' => 'active',
     'subscription.charged' => 'active',
+    'subscription.pending' => 'past_due',
+    'subscription.paused' => 'paused',
+    'subscription.resumed' => 'active',
     'subscription.cancelled' => 'cancelled',
     'subscription.halted' => 'halted',
     'subscription.completed' => 'completed',
