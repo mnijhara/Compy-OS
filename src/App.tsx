@@ -794,7 +794,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.27.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.28.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}

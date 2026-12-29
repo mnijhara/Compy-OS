@@ -200,6 +200,33 @@ export function scoreToGrade(score: number): SecurityGrade {
   return 'F';
 }
 
+export interface GradeProjection {
+  fixes: number;
+  projectedScore: number;
+  projectedGrade: SecurityGrade;
+}
+
+/**
+ * Project the score/grade after fixing the top `n` findings (largest
+ * severity deductions first), using the same SEVERITY_DEDUCTION table
+ * that produced the current score. This is real scoring maths, not a
+ * guess: score = 100 - sum(deductions), so removing a finding adds its
+ * deduction back, capped at 100.
+ */
+export function projectGradeAfterTopFixes(
+  findings: { severity: FindingSeverity }[],
+  currentScore: number,
+  n = 3
+): GradeProjection {
+  const fixes = Math.max(0, Math.min(Math.floor(n), findings.length));
+  const regained = [...findings]
+    .sort((a, b) => SEVERITY_DEDUCTION[b.severity] - SEVERITY_DEDUCTION[a.severity])
+    .slice(0, fixes)
+    .reduce((sum, f) => sum + SEVERITY_DEDUCTION[f.severity], 0);
+  const projectedScore = Math.min(100, Math.max(0, currentScore) + regained);
+  return { fixes, projectedScore, projectedGrade: scoreToGrade(projectedScore) };
+}
+
 export interface ExecutiveAuditSummary {
   verdictLabel: 'Strong Posture' | 'Good Baseline' | 'Needs Hardening' | 'High Risk';
   headline: string;

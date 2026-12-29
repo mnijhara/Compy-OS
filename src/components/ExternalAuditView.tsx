@@ -40,6 +40,7 @@ import {
   generateWebsiteAuditScript,
   generateWebsiteCurlCommand,
   normalizeGitHubRepoSlug,
+  projectGradeAfterTopFixes,
   runLiveWebsiteAudit,
   scoreToGrade,
   validateAuditUrl,
@@ -170,6 +171,22 @@ function friendlyDmarcLabel(result: WebsiteAuditResult | undefined): { label: st
   return { label: s.label, tone: s.tone };
 }
 
+const FIX_COUNT_WORDS = ['Zero', 'One', 'Two', 'Three'];
+
+/**
+ * Real grade projection from the scoring deductions (see
+ * projectGradeAfterTopFixes). Only shown when fixing the top findings
+ * actually changes the grade — never a guessed "take it to a B".
+ */
+function gradeProjectionSuffix(result: WebsiteAuditResult): string {
+  const { fixes, projectedGrade } = projectGradeAfterTopFixes(result.findings, result.score);
+  if (fixes === 0 || projectedGrade === result.grade) return '';
+  const article = projectedGrade.startsWith('A') ? 'an' : 'a';
+  return fixes === 1
+    ? ` One fix takes it to ${article} ${projectedGrade}.`
+    : ` ${FIX_COUNT_WORDS[fixes]} fixes take it to ${article} ${projectedGrade}.`;
+}
+
 function buildResultHeadline(result: WebsiteAuditResult): string {
   const spf = classifySpfStatus(result.dns);
   const dmarc = classifyDmarcStatus(result.dns);
@@ -178,32 +195,35 @@ function buildResultHeadline(result: WebsiteAuditResult): string {
     return 'Visitors may see a browser security warning because of a TLS certificate issue. Fix this first.';
   }
   if (spf.state === 'duplicate') {
-    return 'Two SPF records cancel each other out (PermError). Merge them into one and fix DMARC.';
+    return `Two SPF records cancel each other out (PermError). Merge them into one and fix DMARC.${gradeProjectionSuffix(result)}`;
   }
   if (noMail && (spf.state === 'missing' || dmarc.state === 'missing')) {
-    return 'This domain sends no mail. Publish records that explicitly say so to stop spoofing.';
+    return `This domain sends no mail. Publish records that explicitly say so to stop spoofing.${gradeProjectionSuffix(result)}`;
   }
   if (dmarc.state === 'missing' && spf.state === 'missing') {
-    return `Anyone can send email pretending to be this domain. ${Math.min(3, result.findings.length)} quick fixes raise the grade significantly.`;
+    const suffix = gradeProjectionSuffix(result);
+    return suffix
+      ? `Anyone can send email pretending to be this domain.${suffix}`
+      : `Anyone can send email pretending to be this domain. ${Math.min(3, result.findings.length)} quick fixes raise the grade significantly.`;
   }
   if (dmarc.state === 'missing') {
     return spf.state === 'ok'
-      ? 'SPF is in place. Add a DMARC record to stop email impersonation.'
-      : 'No DMARC policy is published yet, so mail servers cannot block forged mail.';
+      ? `SPF is in place. Add a DMARC record to stop email impersonation.${gradeProjectionSuffix(result)}`
+      : `No DMARC policy is published yet, so mail servers cannot block forged mail.${gradeProjectionSuffix(result)}`;
   }
   if (result.bySeverity.critical > 0) {
-    return `${result.bySeverity.critical} critical issue(s) need immediate attention on this site.`;
+    return `${result.bySeverity.critical} critical issue(s) need immediate attention on this site.${gradeProjectionSuffix(result)}`;
   }
   if (result.bySeverity.high > 0) {
-    return `${result.bySeverity.high} high-priority fix(es) will quickly strengthen this site.`;
+    return `${result.bySeverity.high} high-priority fix(es) will quickly strengthen this site.${gradeProjectionSuffix(result)}`;
   }
   if (result.findings.length === 0) {
     return 'No passive header, TLS, or email DNS issues were detected in this scan.';
   }
   if (result.score >= 85) {
-    return `Strong baseline — only ${result.findings.length} small improvement(s) remain.`;
+    return `Strong baseline — only ${result.findings.length} small improvement(s) remain.${gradeProjectionSuffix(result)}`;
   }
-  return `Good baseline — ${result.findings.length} medium or low tweak(s) will push this site higher.`;
+  return `Good baseline — ${result.findings.length} medium or low tweak(s) will push this site higher.${gradeProjectionSuffix(result)}`;
 }
 
 function formatScanTime(iso?: string): string {

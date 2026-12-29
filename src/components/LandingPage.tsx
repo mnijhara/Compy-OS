@@ -84,6 +84,18 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           </button>))}
       </section>
 
+      {/* Honest operator strip — verifiable facts only, no invented social proof */}
+      <p className="mt-8 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[13px] leading-relaxed text-[#64748b]">
+        <span className="inline-flex min-h-[36px] items-center">Built by Comply OS</span>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/mnijhara/Compy-OS" target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Open-source scanner on GitHub</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/mnijhara/Compy-OS/blob/main/METHODOLOGY.md" target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Public methodology</a>
+        <span aria-hidden="true">·</span>
+        <span className="inline-flex min-h-[36px] items-center">Checks updated 4 Dec 2026</span>
+        <span aria-hidden="true">·</span>
+        <a href="mailto:hello@complyos.online" className="inline-flex min-h-[36px] items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">hello@complyos.online</a>
+      </p>
 
       <section className="mt-16 rounded-3xl border border-[#e5e7eb] bg-gradient-to-b from-white to-[#f8fafc] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-9 lg:mt-24">
         <div className="flex items-start gap-3.5">
