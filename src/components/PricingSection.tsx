@@ -178,8 +178,41 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
 
       <p className="mt-5 flex items-center justify-center gap-2 text-center text-[12.5px] text-[#64748b]">
         <ShieldCheck className="h-4 w-4 shrink-0 text-[#15803d]" aria-hidden="true" />
-        Payments via Razorpay (UPI, cards, netbanking). Cancel anytime; access continues to the end of the paid period.
+        Payments via Razorpay (UPI Autopay, cards, netbanking) with GST invoice. 14-day money-back on your first payment. Cancel anytime; access continues to the end of the paid period.
       </p>
+
+      <div className="mx-auto mt-12 max-w-[820px]">
+        <h3 className="text-center text-[20px] font-bold text-[#0f172a]">When will you hear from us?</h3>
+        <ol className="mt-6 grid grid-cols-2 gap-3 text-center sm:grid-cols-5">
+          {['30 days','14 days','7 days','3 days','1 day'].map((d) => (
+            <li key={d} className="rounded-xl border border-[#e5e7eb] bg-white px-3 py-4">
+              <span className="block text-[16px] font-bold text-[#1d4ed8]">{d}</span>
+              <span className="mt-0.5 block text-[12px] leading-snug text-[#64748b]">before certificate or domain expiry</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 text-center text-[13.5px] leading-relaxed text-[#64748b]">
+          Plus an immediate alert with before/after values if SPF, DMARC or a security header
+          changes — and a monthly summary even when nothing needs attention, so silence never
+          means the watcher died.
+        </p>
+      </div>
+
+      <div className="mx-auto mt-12 max-w-[820px] space-y-3">
+        <h3 className="text-center text-[20px] font-bold text-[#0f172a]">Questions, answered plainly</h3>
+        {[
+          ['Do you need my website login or code?', 'No. Website and organisation scans read only public headers, TLS and DNS. Code checks run entirely in your browser and are never uploaded.'],
+          ['What exactly do alerts cover?', 'Certificate and domain expiry at 30/14/7/3/1 days, SPF/DMARC/DKIM record changes with before/after values, removed security headers, grade drops, and your site becoming unreachable.'],
+          ['How does UPI Autopay renewal work?', 'You approve the mandate once with your UPI PIN. Razorpay sends a pre-debit notification at least 24 hours before each renewal. Cancel anytime from your account page; you keep access to the end of the paid period.'],
+          ['Can I get a GST invoice?', 'Yes. Prices exclude GST and every payment gets a GST invoice by email.'],
+          ['What if it is not for me?', 'First subscription payment has a 14-day money-back guarantee. After that, cancel anytime and access runs to the period end.'],
+        ].map(([q, a]) => (
+          <details key={q} className="group rounded-xl border border-[#e5e7eb] bg-white px-5 py-4">
+            <summary className="cursor-pointer list-none text-[15px] font-semibold text-[#0f172a] marker:hidden">{q}</summary>
+            <p className="mt-2 text-[14px] leading-relaxed text-[#64748b]">{a}</p>
+          </details>
+        ))}
+      </div>
 
       {selected && (
         <div className="fixed inset-0 z-50 grid place-items-end bg-slate-950/50 p-0 sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`Subscribe to ${selected.name}`}>

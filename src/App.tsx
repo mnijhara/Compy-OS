@@ -58,6 +58,8 @@ import { LocalIntakeModal } from './components/LocalIntakeModal';
 import { LandingPage } from './components/LandingPage';
 import { BrandLogo } from './components/BrandLogo';
 import { PricingSection } from './components/PricingSection';
+import { AccountSection } from './components/AccountSection';
+import { LegalPage } from './components/LegalPages';
 
 const RolloutGateView = lazy(() =>
   import('./components/RolloutGateView').then((m) => ({ default: m.RolloutGateView }))
@@ -87,6 +89,10 @@ export type NavSection =
   | 'history'
   | 'privacy'
   | 'pricing'
+  | 'account'
+  | 'terms'
+  | 'refunds'
+  | 'privacyPolicy'
   | 'trust';
 
 const TOOL_MENU_ITEMS: {
@@ -124,11 +130,15 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'landing' | 'console'>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') return 'console';
+      if (params.get('autostart') === '1' || params.get('account_token')) return 'console';
     }
     return 'landing';
   });
-  const [activeNav, setActiveNav] = useState<NavSection>('workspace');
+  const [activeNav, setActiveNav] = useState<NavSection>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('account_token')
+      ? 'account'
+      : 'workspace'
+  );
   const [externalMode, setExternalMode] = useState<ExternalAuditMode>('website');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -430,7 +440,7 @@ export default function App() {
   const isPricingActive = viewMode === 'console' && activeNav === 'pricing';
   const isToolsActive =
     viewMode === 'console' &&
-    activeNav !== 'pricing' &&
+    !['pricing','account','terms','refunds','privacyPolicy'].includes(activeNav) &&
     !(activeNav === 'external' && (externalMode === 'website' || externalMode === 'org'));
 
   const isWideConsole =
@@ -494,6 +504,14 @@ export default function App() {
               className={navBtnClass(isPricingActive)}
             >
               Pricing
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('account')}
+              aria-current={viewMode === 'console' && activeNav === 'account' ? 'page' : undefined}
+              className={navBtnClass(viewMode === 'console' && activeNav === 'account')}
+            >
+              Account
             </button>
 
             <div className="relative" ref={toolsRef}>
@@ -600,6 +618,13 @@ export default function App() {
             className={`w-full text-left ${navBtnClass(isPricingActive)}`}
           >
             Pricing
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('account')}
+            className={`w-full text-left ${navBtnClass(viewMode === 'console' && activeNav === 'account')}`}
+          >
+            Account
           </button>
           <div className="pt-2 mt-2 border-t border-[#e5e7eb] space-y-0.5">
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
@@ -746,6 +771,10 @@ export default function App() {
               />
             )}
             {activeNav === 'pricing' && (<PricingSection onScanFree={() => navigateTo('external', 'website')} />)}
+            {activeNav === 'account' && <AccountSection />}
+            {activeNav === 'terms' && <LegalPage page="terms" />}
+            {activeNav === 'refunds' && <LegalPage page="refunds" />}
+            {activeNav === 'privacyPolicy' && <LegalPage page="privacy" />}
             {activeNav === 'trust' && <TrustView />}
           </Suspense>
         )}
@@ -755,7 +784,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white mt-12">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-[11.5px]">v1.17.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.18.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
@@ -778,6 +807,9 @@ export default function App() {
             >
               Open source on GitHub
             </a>
+            <button type="button" onClick={() => navigateTo('terms')} className="hover:text-[#1d4ed8] transition-colors">Terms</button>
+            <button type="button" onClick={() => navigateTo('refunds')} className="hover:text-[#1d4ed8] transition-colors">Refunds &amp; cancellation</button>
+            <button type="button" onClick={() => navigateTo('privacyPolicy')} className="hover:text-[#1d4ed8] transition-colors">Privacy</button>
           </div>
           <span>Website scans read only public data · Code checks never leave your browser</span>
         </div>
