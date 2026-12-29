@@ -51,6 +51,7 @@ import {
 } from '../engine/liveAudit';
 import type { AuditReport, FindingSeverity } from '../engine/types';
 import { buildShareLink } from '../engine/shareLink';
+import { buildExecutiveBriefingHtml } from '../engine/executiveBriefing';
 import type { ExternalAuditState } from '../utils/storage';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { DetailedAuditCard } from './DetailedAuditCard';
@@ -576,7 +577,7 @@ export function ExternalAuditView({
           type="button"
           onClick={() => setOpenMap((prev) => ({ ...prev, [f.id]: !prev[f.id] }))}
           aria-expanded={isOpen}
-          className="w-full flex items-center gap-3 px-[18px] py-3.5 text-left hover:bg-[#fafbfc] transition-colors cursor-pointer"
+          className="w-full min-h-[52px] flex items-center gap-3 px-4 sm:px-[18px] py-3 text-left hover:bg-[#fafbfc] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1d4ed8]/40"
         >
           <span
             className={`text-[12px] font-semibold px-2 py-0.5 rounded-full shrink-0 w-[68px] text-center ${severityPillClass(
@@ -585,8 +586,9 @@ export function ExternalAuditView({
           >
             {severityLabel(f.severity)}
           </span>
-          <span className="flex-1 min-w-0 font-medium text-[15px] text-[#0f172a] leading-snug">
-            {f.title}
+          <span className="flex-1 min-w-0">
+            <span className="block font-medium text-[15px] text-[#0f172a] leading-snug">{f.title}</span>
+            <span className="block sm:hidden text-[12px] text-[#64748b] mt-0.5">{findingAreaLabel(f)}</span>
           </span>
           <span className="hidden sm:inline text-[13px] text-[#64748b] w-[86px] text-right shrink-0">
             {findingAreaLabel(f)}
@@ -612,7 +614,7 @@ export function ExternalAuditView({
                 <button
                   type="button"
                   onClick={() => copyWithFeedback(copyId, f.fixCommand ?? '')}
-                  className="absolute top-2 right-2 px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                  className="absolute top-2 right-2 min-h-[36px] px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                 >
                   {copiedKey === copyId ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                   {copiedKey === copyId ? 'Copied' : 'Copy'}
@@ -639,7 +641,7 @@ export function ExternalAuditView({
                     buildJiraTicketText(f, prefix === 'gh' ? (ghResult?.repo ?? effectiveRepo) : webResult.targetUrl)
                   )
                 }
-                className="text-[#1d4ed8] hover:underline cursor-pointer"
+                className="text-[#1d4ed8] hover:underline cursor-pointer min-h-[36px] inline-flex items-center"
               >
                 {copiedKey === `jira-${key}` ? 'Jira copied' : 'Copy Jira'}
               </button>
@@ -674,7 +676,7 @@ export function ExternalAuditView({
               <button
                 type="button"
                 onClick={() => onChangeMode('org')}
-                className="text-[#1d4ed8] hover:underline cursor-pointer"
+                className="text-[#1d4ed8] hover:underline cursor-pointer min-h-[36px] inline-flex items-center"
               >
                 Organisation scan
               </button>
@@ -682,7 +684,7 @@ export function ExternalAuditView({
               <button
                 type="button"
                 onClick={onGoHome}
-                className="text-[#1d4ed8] hover:underline cursor-pointer"
+                className="text-[#1d4ed8] hover:underline cursor-pointer min-h-[36px] inline-flex items-center"
               >
                 Home
               </button>
@@ -719,11 +721,11 @@ export function ExternalAuditView({
                   }}
                   placeholder="Enter your website"
                   aria-label="Website URL"
-                  className="flex-1 min-w-0 px-3 py-2 text-[15px] text-[#0f172a] bg-white border border-[#e5e7eb] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]/15 focus:border-[#1d4ed8]"
+                  className="flex-1 min-w-0 min-h-[48px] px-3 py-2 text-[16px] text-[#0f172a] bg-white border border-[#e5e7eb] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]/15 focus:border-[#1d4ed8]"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[14px] font-semibold whitespace-nowrap cursor-pointer"
+                  className="min-h-[48px] px-5 py-2 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[15px] font-semibold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/35"
                 >
                   Scan website
                 </button>
@@ -731,7 +733,7 @@ export function ExternalAuditView({
                   <button
                     type="button"
                     onClick={() => setShowRescanBar(false)}
-                    className="px-3 py-2 rounded-lg border border-[#e5e7eb] text-[13px] font-medium text-[#64748b] hover:text-[#0f172a] cursor-pointer"
+                    className="min-h-[48px] px-4 py-2 rounded-lg border border-[#e5e7eb] text-[14px] font-medium text-[#64748b] hover:text-[#0f172a] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -745,7 +747,7 @@ export function ExternalAuditView({
                     setWebAuthorized(e.target.checked);
                     if (e.target.checked && webScanError?.startsWith('Tick')) setWebScanError(null);
                   }}
-                  className="h-4 w-4 rounded border-slate-300 accent-[#1d4ed8] cursor-pointer"
+                  className="h-5 w-5 rounded border-slate-300 accent-[#1d4ed8] cursor-pointer"
                 />
                 I own this website or am authorised to check it
               </label>
@@ -784,11 +786,11 @@ export function ExternalAuditView({
             </p>
           </div>
         ) : (
-          <>
+          <div className="flex flex-col">
             {/* Hero Grade Card (.head) */}
-            <section className="print-card bg-white border border-[#e5e7eb] rounded-xl p-5 sm:p-[22px] flex flex-wrap sm:flex-nowrap items-center gap-4 sm:gap-5">
+            <section className="order-1 print-card bg-white border border-[#e5e7eb] rounded-2xl p-4 sm:p-[22px] flex flex-wrap sm:flex-nowrap items-center gap-3.5 sm:gap-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
               <div
-                className={`w-[76px] h-[76px] rounded-[16px] grid place-items-center text-[34px] font-bold shrink-0 ${gradeTileClass(
+                className={`w-[72px] h-[72px] sm:w-[84px] sm:h-[84px] rounded-[18px] grid place-items-center text-[34px] sm:text-[38px] font-bold shrink-0 ring-1 ring-inset ring-[#0f172a]/5 ${gradeTileClass(
                   webResult.grade
                 )}`}
                 aria-label={`Overall grade ${webResult.grade}`}
@@ -806,7 +808,7 @@ export function ExternalAuditView({
                     </span>
                   )}
                 </div>
-                <p className="text-[15px] text-[#64748b] mt-0.5 leading-snug">
+                <p className="text-[15px] sm:text-[16px] text-[#334155] mt-1 leading-snug">
                   {buildResultHeadline(webResult)}
                 </p>
                 {webResult.subdomains && webResult.subdomains.length > 0 && (
@@ -826,7 +828,7 @@ export function ExternalAuditView({
                       setShowRescanBar(true);
                     }
                   }}
-                  className="px-2.5 py-1.5 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[13px] font-medium text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[48px] flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[14px] font-semibold text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25"
                 >
                   <RefreshCw className="h-3.5 w-3.5 text-[#64748b]" />
                   Rescan
@@ -839,18 +841,18 @@ export function ExternalAuditView({
                       date: new Date().toISOString(),
                       topFindings: webResult.findings.slice(0, 5).map((f) => ({ title: f.title, severity: f.severity })),
                     });
-                    void navigator.clipboard?.writeText(link);
+                    copyWithFeedback('share-link', link);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[13px] font-medium text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[48px] flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[14px] font-semibold text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25"
                   title="Copy a redacted, expiring share link (30 days, no server storage)"
                 >
-                  Copy share link
+                  {copiedKey === 'share-link' ? 'Link copied' : 'Copy share link'}
                 </button>
-                <div className="relative" ref={dlMenuRef}>
+                <div className="relative flex-1 sm:flex-none" ref={dlMenuRef}>
                   <button
                     type="button"
                     onClick={() => setShowDownloadMenu((v) => !v)}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[13px] font-medium text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[48px] flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[14px] font-semibold text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25"
                   >
                     <Download className="h-3.5 w-3.5 text-[#64748b]" />
                     Download report
@@ -863,7 +865,7 @@ export function ExternalAuditView({
                           setShowDownloadMenu(false);
                           window.print();
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
                       >
                         <Printer className="h-3.5 w-3.5 text-[#64748b]" />
                         Print / Save PDF
@@ -878,7 +880,7 @@ export function ExternalAuditView({
                             'text/markdown'
                           );
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5 text-[#64748b]" />
                         Markdown (.md)
@@ -893,10 +895,30 @@ export function ExternalAuditView({
                             'application/json'
                           );
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5 text-[#64748b]" />
                         Machine JSON (.json)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDownloadMenu(false);
+                          triggerLocalDownload(
+                            `comply-os-${webResult.hostname}-executive-briefing.html`,
+                            buildExecutiveBriefingHtml({
+                              domain: webResult.hostname, grade: webResult.grade, score: webResult.score,
+                              scannedAt: new Date().toISOString(),
+                              findings: webResult.findings.map((f) => ({ title: f.title, severity: f.severity, fix: f.remediation })),
+                              certDaysRemaining: typeof tlsDays === 'number' ? tlsDays : null,
+                            }),
+                            'text/html'
+                          );
+                        }}
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5 text-[#64748b]" />
+                        Executive briefing (print to PDF)
                       </button>
                     </div>
                   )}
@@ -905,7 +927,7 @@ export function ExternalAuditView({
             </section>
 
             {/* 4 KPI Tiles (.tiles) */}
-            <section className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
+            <section className="order-3 md:order-2 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-3" aria-label="Scan scores">
               <div className="print-card bg-white border border-[#e5e7eb] rounded-xl px-4 py-3.5">
                 <div className="text-[12.5px] text-[#64748b]">Overall</div>
                 <div className="text-[22px] font-bold tracking-[-0.01em] text-[#0f172a] tabular-nums">
@@ -920,6 +942,7 @@ export function ExternalAuditView({
                   <small className="text-[13px] font-medium text-[#64748b]">{webResult.webOnlyGrade}</small>
                 </div>
               </div>
+              {emailScore !== null && emailGrade && (
               <div className="print-card bg-white border border-[#e5e7eb] rounded-xl px-4 py-3.5">
                 <div className="text-[12.5px] text-[#64748b]">Email spoofing protection <span className="text-[#94a3b8]">· SPF · DMARC · DKIM</span></div>
                 {emailScore !== null && emailGrade ? (
@@ -927,10 +950,10 @@ export function ExternalAuditView({
                     {emailScore}{' '}
                     <small className="text-[13px] font-medium text-[#64748b]">{emailGrade}</small>
                   </div>
-                ) : (
-                  <div className="text-[22px] font-bold text-[#64748b]">—</div>
-                )}
+                ) : null}
               </div>
+              )}
+              {typeof tlsDays === 'number' && Number.isFinite(tlsDays) && (
               <div className="print-card bg-white border border-[#e5e7eb] rounded-xl px-4 py-3.5">
                 <div className="text-[12.5px] text-[#64748b]">Certificate expires in</div>
                 {typeof tlsDays === 'number' && Number.isFinite(tlsDays) ? (
@@ -942,16 +965,15 @@ export function ExternalAuditView({
                     {tlsDays}{' '}
                     <small className="text-[13px] font-medium text-[#64748b]">days</small>
                   </div>
-                ) : (
-                  <div className="text-[22px] font-bold text-[#64748b]">—</div>
-                )}
+                ) : null}
               </div>
+              )}
             </section>
 
             {/* FIX THESE FIRST */}
             {topFindings.length > 0 && (
-              <section>
-                <h3 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#64748b] mt-8 mb-2.5">
+              <section className="order-2 md:order-3">
+                <h3 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#64748b] mt-5 md:mt-8 mb-2.5">
                   Fix these first
                 </h3>
                 <div className="bg-white border border-[#e5e7eb] rounded-xl overflow-hidden">
@@ -961,7 +983,7 @@ export function ExternalAuditView({
             )}
 
             {/* ALL CHECKS */}
-            <section>
+            <section className="order-4">
               <h3 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#64748b] mt-8 mb-2.5">
                 All checks
               </h3>
@@ -969,7 +991,7 @@ export function ExternalAuditView({
                 <button
                   type="button"
                   onClick={() => setCheckFilter('all')}
-                  className={`px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer ${
+                  className={`min-h-[48px] px-4 py-2 rounded-full text-[14px] font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25 ${
                     checkFilter === 'all'
                       ? 'bg-[#0f172a] border-[#0f172a] text-white'
                       : 'bg-white border-[#e5e7eb] text-[#64748b] hover:text-[#0f172a]'
@@ -980,7 +1002,7 @@ export function ExternalAuditView({
                 <button
                   type="button"
                   onClick={() => setCheckFilter('fix')}
-                  className={`px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer ${
+                  className={`min-h-[48px] px-4 py-2 rounded-full text-[14px] font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25 ${
                     checkFilter === 'fix'
                       ? 'bg-[#0f172a] border-[#0f172a] text-white'
                       : 'bg-white border-[#e5e7eb] text-[#64748b] hover:text-[#0f172a]'
@@ -991,7 +1013,7 @@ export function ExternalAuditView({
                 <button
                   type="button"
                   onClick={() => setCheckFilter('pass')}
-                  className={`px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors cursor-pointer ${
+                  className={`min-h-[48px] px-4 py-2 rounded-full text-[14px] font-semibold border transition-colors cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25 ${
                     checkFilter === 'pass'
                       ? 'bg-[#0f172a] border-[#0f172a] text-white'
                       : 'bg-white border-[#e5e7eb] text-[#64748b] hover:text-[#0f172a]'
@@ -1009,7 +1031,7 @@ export function ExternalAuditView({
                   visiblePassed.map((check, i) => (
                     <div
                       key={`pass-${i}`}
-                      className="border-t border-[#e5e7eb] first:border-t-0 px-[18px] py-3.5 flex items-center gap-3"
+                      className="border-t border-[#e5e7eb] first:border-t-0 px-4 sm:px-[18px] py-3.5 min-h-[52px] flex items-center gap-3"
                     >
                       <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full shrink-0 w-[68px] text-center bg-[#f0fdf4] text-[#15803d]">
                         Passed
@@ -1031,7 +1053,7 @@ export function ExternalAuditView({
                   <button
                     type="button"
                     onClick={() => setExpandAllPassed(true)}
-                    className="no-print w-full border-t border-[#e5e7eb] px-[18px] py-3.5 flex items-center justify-between text-left hover:bg-[#fafbfc] cursor-pointer"
+                    className="no-print w-full min-h-[52px] border-t border-[#e5e7eb] px-4 sm:px-[18px] py-3.5 flex items-center justify-between text-left hover:bg-[#fafbfc] cursor-pointer"
                   >
                     <span className="text-[14px] text-[#64748b] sm:pl-[80px]">
                       {hiddenPassedCount} more passed check{hiddenPassedCount === 1 ? '' : 's'}
@@ -1054,9 +1076,9 @@ export function ExternalAuditView({
             </section>
 
             {/* Upsell banner (.upsell) */}
-            <section className="no-print mt-5 bg-[#eff4ff] border border-[#dbe5ff] rounded-xl px-[18px] py-4 flex flex-wrap sm:flex-nowrap items-center gap-4">
+            <section className="order-4 no-print mt-5 bg-[#eff4ff] border border-[#dbe5ff] rounded-xl px-[18px] py-4 flex flex-wrap sm:flex-nowrap items-center gap-4">
               <div className="flex-1 min-w-0 text-[15px]">
-                <strong className="text-[#0f172a]">Watch {webResult.hostname}.</strong>{' '}
+                <strong className="text-[#0f172a]">Keep it this way.</strong>{' '}
                 <span className="text-[#64748b]">
                   {typeof tlsDays === 'number' && Number.isFinite(tlsDays) ? `Your certificate expires in ${tlsDays} days. ` : ''}Get alerted before it expires, or if email DNS or a security header changes.
                 </span>
@@ -1064,14 +1086,14 @@ export function ExternalAuditView({
               <button
                 type="button"
                 onClick={() => setShowMonitoring((v) => !v)}
-                className="px-4 py-2 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[14px] font-semibold whitespace-nowrap cursor-pointer"
+                className="min-h-[48px] w-full sm:w-auto px-5 py-2 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[15px] font-semibold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/35"
               >
                 {showMonitoring ? 'Hide options' : 'Start monitoring'}
               </button>
             </section>
 
             {showMonitoring && (
-              <div className="mt-4">
+              <div className="order-4 mt-4">
                 <DetailedAuditCard
                   targetUrl={webResult.targetUrl}
                   hostname={webResult.hostname}
@@ -1083,8 +1105,8 @@ export function ExternalAuditView({
             )}
 
             {/* Collapsible Scope disclosure */}
-            <details className="mt-5 text-[13px] text-[#64748b]">
-              <summary className="cursor-pointer hover:text-[#0f172a] font-medium">
+            <details className="order-4 mt-5 text-[13px] text-[#64748b]">
+              <summary className="cursor-pointer hover:text-[#0f172a] font-semibold text-[14px] text-[#334155] min-h-[48px] flex items-center">
                 What this scan covers — and what it could not check
               </summary>
               <div className="mt-2 space-y-1 leading-relaxed">
@@ -1098,8 +1120,8 @@ export function ExternalAuditView({
             </details>
 
             {/* Quiet power-user drawer: server snippets, manual headers, collector script */}
-            <details className="no-print mt-4 text-[13px] text-[#64748b]">
-              <summary className="cursor-pointer hover:text-[#0f172a] font-medium">
+            <details className="order-4 no-print mt-4 text-[13px] text-[#64748b]">
+              <summary className="cursor-pointer hover:text-[#0f172a] font-medium min-h-[48px] flex items-center">
                 Server fix snippets, manual header paste &amp; offline collector
               </summary>
               <div className="mt-3 bg-white border border-[#e5e7eb] rounded-xl p-4 sm:p-5 space-y-4">
@@ -1195,7 +1217,7 @@ export function ExternalAuditView({
                 </div>
               </div>
             </details>
-          </>
+          </div>
         )}
       </div>
     );
@@ -1260,7 +1282,7 @@ export function ExternalAuditView({
                   <button
                     type="button"
                     onClick={() => setShowOrgDownloadMenu((v) => !v)}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[13px] font-medium text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[48px] flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-lg border border-[#e5e7eb] bg-white hover:bg-[#f8fafc] text-[14px] font-semibold text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25"
                   >
                     <Download className="h-3.5 w-3.5 text-[#64748b]" />
                     Download report
@@ -1273,7 +1295,7 @@ export function ExternalAuditView({
                           setShowOrgDownloadMenu(false);
                           window.print();
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
                       >
                         <Printer className="h-3.5 w-3.5 text-[#64748b]" />
                         Print / Save PDF
@@ -1288,7 +1310,7 @@ export function ExternalAuditView({
                             'text/markdown'
                           );
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5 text-[#64748b]" />
                         Markdown (.md)
@@ -1303,7 +1325,7 @@ export function ExternalAuditView({
                             'text/csv'
                           );
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-[13px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-2 text-[14px] text-[#0f172a] hover:bg-[#f8fafc] rounded-lg cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5 text-[#64748b]" />
                         Spreadsheet (.csv)

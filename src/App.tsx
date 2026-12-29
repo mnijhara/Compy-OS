@@ -60,6 +60,8 @@ import { BrandLogo } from './components/BrandLogo';
 import { PricingSection } from './components/PricingSection';
 import { AccountSection } from './components/AccountSection';
 import { LegalPage } from './components/LegalPages';
+import { SharedReportView } from './components/SharedReportView';
+import { parseShareLink } from './engine/shareLink';
 
 const RolloutGateView = lazy(() =>
   import('./components/RolloutGateView').then((m) => ({ default: m.RolloutGateView }))
@@ -159,6 +161,9 @@ export default function App() {
     loadExternalAuditState()
   );
   const [pendingAutoWebUrl, setPendingAutoWebUrl] = useState<string | null>(null);
+  const [sharedReport] = useState(() =>
+    typeof window !== 'undefined' ? parseShareLink(window.location.hash) : null
+  );
   const [sessionScanCount, setSessionScanCount] = useState(1);
   const [lastSkippedInfo, setLastSkippedInfo] = useState<{
     count: number;
@@ -671,7 +676,14 @@ export default function App() {
               : 'flex-1 max-w-[1240px] py-8 sm:py-12'
         }`}
       >
-        {viewMode === 'landing' ? (
+        {viewMode === 'landing' && sharedReport?.summary ? (
+          <SharedReportView
+            summary={sharedReport.summary}
+            expiresAt={sharedReport.expiresAt}
+            expired={sharedReport.expired}
+            onScanOwnSite={() => navigateTo('external', 'website')}
+          />
+        ) : viewMode === 'landing' ? (
           <LandingPage
             onLaunchConsole={(tab = 'workspace', modeOverride) =>
               navigateTo(tab, modeOverride)
@@ -784,7 +796,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.25.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.26.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
