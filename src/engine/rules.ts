@@ -1215,9 +1215,137 @@ export const BUILTIN_RULES: AuditRule[] = [
       ];
     },
   },
+  // =========================================================================
+  // ATTACK-PATTERN PACK (2026 fintech/API incidents: leaked client certs,
+  // cloud compromise, mimicked payout APIs, machine-speed automation)
+  // =========================================================================
+  {
+    id: 'SEC-051', title: 'Client certificate / private key material in repo or config', category: 'security', severity: 'critical', cweOrPattern: 'CWE-798 / CWE-312',
+    summary: 'mTLS client certificates and private keys (.p12/.pfx/.pem/.key) committed to a repo or baked into images can be leaked and replayed against production APIs — the exact pattern in recent payout heists.',
+    blastRadius: 'Attacker impersonates a trusted machine (bank/partner) and calls production payout/admin APIs as if legitimate.',
+    remediation: 'Remove key material from git history, rotate/revoke the certificate, store keys in KMS/HSM or a secrets manager, use short-lived certs with automated rotation and revocation checks.',
+    safeExample: `// Load via KMS/HSM-backed secret store at runtime; never commit .p12/.pem files.\nconst cert = await secrets.get('partner-mtls-cert');`,
+    match: regexLineMatcher(/(?:-----BEGIN (?:CERTIFICATE|PRIVATE KEY)-----|\.(?:p12|pfx|keystore|jks)\b|client[_-]?(?:cert|certificate|key)\s*[:=]\s*['"][^'"]+\.(?:pem|crt|cer|key|p12|pfx)['"])/i, { excludeLine: /(?:example|placeholder|test|fixture)/i }),
+  },
+  {
+    id: 'SEC-052', title: 'Payout/transfer API without idempotency, limit or approval guard', category: 'security', severity: 'critical', cweOrPattern: 'CWE-840 (Business Logic)',
+    summary: 'Payout, transfer, refund or escrow-release handlers with no idempotency key, amount/velocity limit, dual approval or anomaly check can be replayed at machine speed.',
+    blastRadius: 'Hundreds of unauthorised payouts in hours before humans notice, as in recent escrow-account incidents.',
+    remediation: 'Require idempotency keys, per-account amount and velocity caps, maker-checker approval above thresholds, beneficiary allowlists, and real-time anomaly alerts with an automatic kill switch.',
+    safeExample: `await payout({ idempotencyKey, amount, beneficiary, approvedBy }); // caps + velocity checked server-side`,
+    match: (file, lines) => {
+      const isPayout = /(?:payout|transfer|escrow|refund|disburs)/i.test(file.path + file.content.slice(0, 4000));
+      const hasHandler = /(?:app|router)\.(?:post|put)\s*\(|@PostMapping|def\s+\w*(?:payout|transfer)/i.test(file.content);
+      const hasGuard = /(?:idempoten|velocity|dailyLimit|amountLimit|maxAmount|maker|checker|dualApproval|allowlist|anomaly|killSwitch|rateLimit)/i.test(file.content);
+      if (!isPayout || !hasHandler || hasGuard || /(?:\.test\.|__tests__)/i.test(file.path)) return [];
+      return [{ line: 1, column: 1, snippet: file.path, detail: 'Payout/transfer handler has no idempotency, limit, approval or anomaly guard' }];
+    },
+  },
+  {
+    id: 'SEC-053', title: 'Webhook handler without signature verification', category: 'security', severity: 'critical', cweOrPattern: 'CWE-347',
+    summary: 'Payment/bank webhook endpoints that trust the payload without HMAC/signature verification can be forged by anyone who finds the URL.',
+    blastRadius: 'Fake payment-success/payout events credit wallets or release orders without real money moving.',
+    remediation: 'Verify the provider signature (HMAC-SHA256, timing-safe compare) on the raw body before trusting any field; reject replays with timestamp + event-id dedupe.',
+    safeExample: `if (!verifySignature(rawBody, req.headers['x-signature'], secret)) return res.status(400).end();`,
+    match: (file) => {
+      const isWebhook = /webhook/i.test(file.path) && /(?:app|router)\.post|@PostMapping|def\s+\w*webhook/i.test(file.content);
+      const verified = /(?:signature|hmac|createHmac|timingSafeEqual|verify)/i.test(file.content);
+      if (!isWebhook || verified || /(?:\.test\.|__tests__)/i.test(file.path)) return [];
+      return [{ line: 1, column: 1, snippet: file.path, detail: 'Webhook handler shows no signature/HMAC verification' }];
+    },
+  },
+  {
+    id: 'SEC-054', title: 'JWT verification disabled or alg=none accepted', category: 'security', severity: 'critical', cweOrPattern: 'CWE-347 / CWE-287',
+    summary: 'Decoding JWTs without verifying signature/algorithm lets attackers forge admin or partner tokens.',
+    blastRadius: 'Full authentication bypass with a self-made token.',
+    remediation: 'Always verify signature with a pinned algorithm allowlist (RS256/ES256), check iss/aud/exp, and never trust jwt.decode() output for authorization.',
+    safeExample: `const claims = jwt.verify(token, publicKey, { algorithms: ['RS256'], audience: 'api' });`,
+    match: regexLineMatcher(/(?:jwt\.decode\s*\(|algorithms?\s*[:=]\s*\[?\s*['"]none['"]|verify_signature['"]?\s*[:=]\s*False|options\s*=\s*\{\s*['"]verify_signature['"]\s*:\s*False)/i),
+  },
+  {
+    id: 'SEC-055', title: 'Cloud metadata endpoint reachable (169.254.169.254)', category: 'security', severity: 'critical', cweOrPattern: 'CWE-918 (SSRF)',
+    summary: 'Code or config referencing the cloud metadata IP, or SSRF-prone fetchers without metadata blocking, can leak IAM credentials from compromised containers.',
+    blastRadius: 'Cloud account takeover from a single SSRF or container escape.',
+    remediation: 'Enforce IMDSv2, block 169.254.169.254/100.100.100.200 in egress and SSRF allowlists, and scope instance roles to least privilege.',
+    safeExample: `// Egress policy: deny 169.254.0.0/16; require IMDSv2 hop limit 1.`,
+    match: regexLineMatcher(/(?:169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200)/),
+  },
+  {
+    id: 'SEC-056', title: 'Kubernetes pod: privileged, hostNetwork or automounted SA token', category: 'security', severity: 'high', cweOrPattern: 'CWE-250',
+    summary: 'Privileged pods, host networking/PID, or automounted service-account tokens turn a container compromise into cluster/cloud compromise.',
+    blastRadius: 'Attacker pivots from one pod to secrets, other workloads and cloud credentials.',
+    remediation: 'Run non-root, drop ALL capabilities, set automountServiceAccountToken: false unless needed, and apply Pod Security Standards (restricted).',
+    safeExample: `securityContext: { runAsNonRoot: true, capabilities: { drop: ['ALL'] } }\nautomountServiceAccountToken: false`,
+    match: regexLineMatcher(/(?:privileged\s*:\s*true|hostNetwork\s*:\s*true|hostPID\s*:\s*true|automountServiceAccountToken\s*:\s*true|allowPrivilegeEscalation\s*:\s*true)/),
+  },
+  {
+    id: 'SEC-057', title: 'Long-lived cloud access keys in config or CI', category: 'security', severity: 'high', cweOrPattern: 'CWE-798',
+    summary: 'Static AWS/GCP/Azure keys in env files, CI variables or code outlive people and projects and are prime leak targets.',
+    blastRadius: 'Persistent cloud access even after password resets; used to reach production API servers and storage.',
+    remediation: 'Use OIDC federation / workload identity with short-lived tokens; rotate and delete static keys; alert on key creation.',
+    safeExample: `# GitHub Actions: use aws-actions/configure-aws-credentials with role-to-assume (OIDC), no static keys.`,
+    match: regexLineMatcher(/(?:AWS_SECRET_ACCESS_KEY|aws_secret_access_key|GOOGLE_APPLICATION_CREDENTIALS\s*[:=]\s*['"][^'"]+\.json|AZURE_CLIENT_SECRET)\s*[:=]/),
+  },
+  {
+    id: 'SEC-058', title: 'Auth/payment endpoint without rate limiting', category: 'security', severity: 'high', cweOrPattern: 'CWE-307 / CWE-799',
+    summary: 'Login, OTP, payout and API-key endpoints without rate limits or lockout are brute-forced and replayed by automated/AI agents at machine speed.',
+    blastRadius: 'Credential stuffing, OTP exhaustion and payout flooding before detection.',
+    remediation: 'Add per-IP + per-account rate limits, exponential backoff/lockout, CAPTCHA/bot controls on auth, and velocity alerts on money movement.',
+    safeExample: `app.post('/login', rateLimit({ windowMs: 60_000, max: 10 }), loginHandler);`,
+    match: (file) => {
+      const sensitive = /(?:login|otp|payout|transfer|auth)/i.test(file.path);
+      const hasRoute = /(?:app|router)\.post\s*\(/i.test(file.content);
+      const limited = /(?:rateLimit|rate-limit|throttle|lockout|backoff|limiter)/i.test(file.content);
+      if (!sensitive || !hasRoute || limited || /(?:\.test\.|components\/)/i.test(file.path)) return [];
+      return [{ line: 1, column: 1, snippet: file.path, detail: 'Sensitive endpoint file shows no rate limiting / lockout' }];
+    },
+  },
+  {
+    id: 'SEC-059', title: 'Admin/internal API route without auth middleware', category: 'security', severity: 'critical', cweOrPattern: 'CWE-862 (Missing Authorization)',
+    summary: 'Admin, internal, payout or config routes registered without authentication/authorization middleware are one URL guess away from takeover.',
+    blastRadius: 'Unauthenticated admin actions, config changes or money movement.',
+    remediation: 'Protect every non-public route with authn + authz middleware, deny by default, and add tests that unauthenticated calls return 401/403.',
+    safeExample: `router.post('/admin/payouts', requireAuth, requireRole('ops'), handler);`,
+    match: regexLineMatcher(/(?:app|router)\.(?:get|post|put|delete|patch)\s*\(\s*['"`]\/(?:admin|internal|payouts?|escrow|config|debug)[^'"`]*['"`]\s*,\s*(?:async\s*)?\(/i),
+  },
+  {
+    id: 'SEC-060', title: 'mTLS/API trust based only on certificate, no request signing or IP allowlist', category: 'security', severity: 'high', cweOrPattern: 'CWE-295 / CWE-352',
+    summary: 'Partner/bank APIs that trust a client certificate alone — no per-request HMAC signature, timestamp/nonce, IP allowlist or cert-expiry/revocation monitoring — fall to a single leaked cert.',
+    blastRadius: 'One leaked certificate becomes unlimited, undetectable API impersonation.',
+    remediation: 'Layer defences: short-lived rotated certs + per-request signing with nonce/timestamp, IP allowlists, cert expiry/revocation alerts, and anomaly detection on request patterns.',
+    safeExample: `// Verify cert AND HMAC signature + timestamp window + source IP allowlist on every payout call.`,
+    match: (file) => {
+      const mtls = /(?:mtls|clientCert|requestCert|ssl_client|mutual[_-]?tls)/i.test(file.content);
+      const layered = /(?:hmac|signature|nonce|allowlist|whitelist|timestamp)/i.test(file.content);
+      if (!mtls || layered || /(?:\.test\.|__tests__)/i.test(file.path)) return [];
+      return [{ line: 1, column: 1, snippet: file.path, detail: 'mTLS present but no request signing / nonce / IP allowlist layer found' }];
+    },
+  },
+  {
+    id: 'SEC-061', title: 'Debug/actuator/metrics endpoint exposed in production config', category: 'security', severity: 'high', cweOrPattern: 'CWE-489',
+    summary: 'Spring Actuator, /debug, /metrics, heapdump or env endpoints exposed without auth leak secrets and internal topology.',
+    blastRadius: 'Credential and config disclosure leading to full compromise.',
+    remediation: 'Disable or auth-protect management endpoints, bind them to localhost/admin network only, never expose env/heapdump.',
+    safeExample: `management.endpoints.web.exposure.include=health,info`,
+    match: regexLineMatcher(/(?:management\.endpoints\.web\.exposure\.include\s*=\s*\*|actuator\/(?:env|heapdump|configprops)|['"`]\/(?:debug|actuator|metrics|heapdump)['"`]\s*[,)]|DEBUG\s*[:=]\s*(?:true|True|1)\b.*(?:prod|production))/i),
+  },
+  {
+    id: 'SEC-062', title: 'No reconciliation / balance-drift check around money movement', category: 'security', severity: 'high', cweOrPattern: 'CWE-840 (Business Logic)',
+    summary: 'Escrow/payout systems without continuous reconciliation between ledger, bank balance and payout records detect heists days late.',
+    blastRadius: 'Unauthorised payouts drain escrow for days before anyone notices.',
+    remediation: 'Reconcile ledger vs bank/escrow balance in near-real time, alert on drift and unusual beneficiary/velocity patterns, and auto-freeze payouts on mismatch.',
+    safeExample: `// Every 5 min: assert ledgerBalance === bankBalance; on drift -> freeze payouts + page on-call.`,
+    match: (file) => {
+      const money = /(?:escrow|payout|ledger)/i.test(file.path + file.content.slice(0, 3000));
+      const reconciles = /(?:reconcil|balanceCheck|drift|ledgerBalance|freeze)/i.test(file.content);
+      if (!money || reconciles || /(?:\.test\.|__tests__|components\/)/i.test(file.path)) return [];
+      return [{ line: 1, column: 1, snippet: file.path, detail: 'Money-movement code shows no reconciliation / drift-freeze check' }];
+    },
+  },
+
 ];
 
-export const RULE_PACK_VERSION = '2026.12.4';
+export const RULE_PACK_VERSION = '2026.12.5';
 
 const MAX_CUSTOM_PATTERN_LENGTH = 240;
 

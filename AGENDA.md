@@ -16,7 +16,7 @@ without forcing them to upload source code or sensitive data to a third party.
   No signup, no storage.
 - **Paid platform (SMB / Growth & Enterprise):** multi-site Organisation
   Scan, scheduled drift monitoring and expiry/header alerts, local code /
-  SBOM / GitHub-CI audits (50 rules, rollout release gates), Vendor Mode,
+  SBOM / GitHub-CI audits (62 rules, rollout release gates), Vendor Mode,
   branded executive and regulatory evidence reports (DPDP Rule 6, CERT-In,
   RBI, SEBI), on-prem / air-gapped deployment with offline rulepack updates,
   SSO/RBAC and API/GRC integrations.
@@ -39,7 +39,7 @@ without forcing them to upload source code or sensitive data to a third party.
   DNS (SPF/DMARC/DKIM/CAA/MX), exposed paths, EOL banners, Organisation
   Scan; next: continuous monitoring, email/Slack/WhatsApp alerts, subdomain
   discovery, cookie/CSP deep review, historical drift.
-- **B. Zero-upload internal & supply-chain security** — 50-rule local
+- **B. Zero-upload internal & supply-chain security** — 62-rule local
   scanner, offline CycloneDX SBOM + CVE matching, git-history secret scan,
   Rollout Gate, GitHub Actions CI audit; next: AST/dataflow accuracy,
   signed offline CVE bundles, PR-comment CI gates.
@@ -63,9 +63,18 @@ without forcing them to upload source code or sensitive data to a third party.
 5. Go-to-market proof — case studies, partner integrations, certified-audit
    handoffs.
 
-## Honest boundaries
+## Attack-pattern coverage (one-stop check)
 
-- Not an active penetration test, exploit scanner or runtime fuzzer.
-- Does not store customer source code or target HTML on Comply OS servers.
-- Does not replace formal CERT-In empanelled audits — it helps teams fix
-  the high-impact basics first so formal audits are faster and cheaper.
+Rulepack 2026.12.5 (62 rules) explicitly covers the patterns behind recent
+Indian fintech/banking incidents: leaked mTLS client certificates and key
+material in repos/images, cloud/container compromise (privileged pods,
+metadata endpoint, static cloud keys), mimicked payout APIs (idempotency,
+velocity caps, maker-checker, beneficiary allowlists), forged webhooks,
+JWT bypass, unauthenticated admin routes, missing rate limits, exposed
+actuator/debug endpoints, and missing escrow reconciliation/drift-freeze.
+External checks cover headers/TLS/email DNS; monitoring covers drift and
+expiry; evidence maps to DPDP Rule 6, CERT-In, RBI and SEBI.
+
+No tool can guarantee a hack never happens. Comply OS closes the known
+doors, proves it with dated evidence, and keeps watching — and it does not
+store customer source code or target HTML on Comply OS servers.
