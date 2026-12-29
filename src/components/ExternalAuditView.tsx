@@ -892,14 +892,14 @@ export function ExternalAuditView({
                 </div>
               </div>
               <div className="print-card bg-white border border-[#e5e7eb] rounded-xl px-4 py-3.5">
-                <div className="text-[12.5px] text-[#64748b]">Website and TLS</div>
+                <div className="text-[12.5px] text-[#64748b]">Browser &amp; connection safety <span className="text-[#94a3b8]">· Headers &amp; TLS</span></div>
                 <div className={`text-[22px] font-bold tracking-[-0.01em] tabular-nums ${scoreTextClass(webResult.webOnlyScore)}`}>
                   {webResult.webOnlyScore}{' '}
                   <small className="text-[13px] font-medium text-[#64748b]">{webResult.webOnlyGrade}</small>
                 </div>
               </div>
               <div className="print-card bg-white border border-[#e5e7eb] rounded-xl px-4 py-3.5">
-                <div className="text-[12.5px] text-[#64748b]">Email protection</div>
+                <div className="text-[12.5px] text-[#64748b]">Email spoofing protection <span className="text-[#94a3b8]">· SPF · DMARC · DKIM</span></div>
                 {emailScore !== null && emailGrade ? (
                   <div className={`text-[22px] font-bold tracking-[-0.01em] tabular-nums ${scoreTextClass(emailScore)}`}>
                     {emailScore}{' '}
@@ -1034,9 +1034,9 @@ export function ExternalAuditView({
             {/* Upsell banner (.upsell) */}
             <section className="no-print mt-5 bg-[#eff4ff] border border-[#dbe5ff] rounded-xl px-[18px] py-4 flex flex-wrap sm:flex-nowrap items-center gap-4">
               <div className="flex-1 min-w-0 text-[15px]">
-                <strong className="text-[#0f172a]">Keep it this way.</strong>{' '}
+                <strong className="text-[#0f172a]">Watch {webResult.hostname}.</strong>{' '}
                 <span className="text-[#64748b]">
-                  Get an alert when a certificate nears expiry or a header changes.
+                  {typeof tlsDays === 'number' && Number.isFinite(tlsDays) ? `Your certificate expires in ${tlsDays} days. ` : ''}Get alerted before it expires, or if email DNS or a security header changes.
                 </span>
               </div>
               <button
@@ -1063,7 +1063,7 @@ export function ExternalAuditView({
             {/* Collapsible Scope disclosure */}
             <details className="mt-5 text-[13px] text-[#64748b]">
               <summary className="cursor-pointer hover:text-[#0f172a] font-medium">
-                What this scan covers
+                What this scan covers — and what it could not check
               </summary>
               <div className="mt-2 space-y-1 leading-relaxed">
                 <p>{FREE_WEBSITE_SCAN_SCOPE}</p>

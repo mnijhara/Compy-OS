@@ -95,12 +95,12 @@ const TOOL_MENU_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'workspace', label: 'Code audit', desc: '50 local rules + SBOM check', icon: Shield },
-  { id: 'rollout', label: 'Rollout gate', desc: 'Diff baseline vs candidate release', icon: GitCompare },
+  { id: 'rollout', label: 'Before you release', desc: 'Compare the old and new release (rollout gate)', icon: GitCompare },
   { id: 'external', externalMode: 'github', label: 'GitHub & CI audit', desc: 'Actions YAML & branch protection', icon: GitBranch },
-  { id: 'selfcheck', label: 'Ethical testing', desc: 'Headers & OWASP checklist', icon: ShieldCheck },
+  { id: 'selfcheck', label: 'Guided self-check', desc: 'Headers & OWASP checklist, step by step', icon: ShieldCheck },
   { id: 'policy', label: 'Policy & rules', desc: 'Thresholds & risk acceptance', icon: SlidersHorizontal },
   { id: 'history', label: 'Audit history', desc: 'Local dated runs & evidence', icon: History },
-  { id: 'privacy', label: 'CLI & privacy', desc: 'Air-gapped scripts & backups', icon: Lock },
+  { id: 'privacy', label: 'Offline & privacy', desc: 'Air-gapped scripts, backups & zero-upload proof', icon: Lock },
   { id: 'trust', label: 'Trust, India & pricing', desc: 'DPDP Rule 6, CERT-In, INR', icon: Scale },
 ];
 
@@ -447,8 +447,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#f8fafc] text-[#0f172a] flex flex-col">
       {/* Unified calm top bar matching redesign concept */}
-      <header className="no-print sticky top-0 z-40 h-14 bg-white border-b border-[#e5e7eb]">
-        <div className="max-w-[1040px] mx-auto px-4 sm:px-6 h-full flex items-center gap-4 sm:gap-7">
+      <header className="no-print sticky top-0 z-40 h-16 bg-white border-b border-[#e5e7eb]">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center gap-4 sm:gap-7">
           <button
             type="button"
             onClick={handleGoHome}
@@ -621,10 +621,10 @@ export default function App() {
       <main
         className={`w-full mx-auto px-4 sm:px-6 ${
           viewMode === 'landing'
-            ? 'max-w-[1040px] py-10 sm:py-12'
+            ? 'max-w-[1200px] py-8 sm:py-10 lg:py-12'
             : isWideConsole
               ? 'flex-1 max-w-[1280px] py-7'
-              : 'flex-1 max-w-[1040px] py-8 sm:py-10'
+              : 'flex-1 max-w-[1200px] py-8 sm:py-10'
         }`}
       >
         {viewMode === 'landing' ? (
@@ -733,9 +733,9 @@ export default function App() {
 
       {/* Quiet minimal footer */}
       <footer className="no-print border-t border-[#e5e7eb] bg-white mt-12">
-        <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-[11.5px]">v1.15.3 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.16.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
@@ -759,7 +759,7 @@ export default function App() {
               Open source on GitHub
             </a>
           </div>
-          <span>Read-only public scans · Local code analysis stays in browser</span>
+          <span>Website scans read only public data · Code checks never leave your browser</span>
         </div>
       </footer>
 

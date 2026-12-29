@@ -24,6 +24,7 @@
 
 @layer base {
   html {
+    overflow-x: clip;
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.5;
@@ -36,6 +37,10 @@
     font-family: var(--font-display);
     text-wrap: balance;
   }
+
+  body { overflow-x: clip; }
+  img, svg, video { max-width: 100%; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
   code, pre, kbd, samp {
     font-family: var(--font-mono);
