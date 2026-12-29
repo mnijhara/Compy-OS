@@ -43,8 +43,9 @@ export function LandingPage({
           <br />
           safely set up?
         </h1>
-        <p className="text-[16px] sm:text-[17px] text-[#334155] max-w-[540px] mx-auto mb-7">
-          Get a grade from A to F in a few seconds, with the exact fixes. No signup.
+        <p className="text-[16px] sm:text-[17px] text-[#334155] max-w-[640px] mx-auto mb-7">
+          Get a grade from A to F in a few seconds, with the exact fixes.{' '}
+          <span className="whitespace-nowrap">No signup.</span>
         </p>
 
         <form onSubmit={handleSubmit} className="max-w-[560px] mx-auto">
@@ -70,7 +71,7 @@ export function LandingPage({
             </button>
           </div>
 
-          <label className="mt-3 inline-flex items-center justify-center gap-2 text-[13px] text-[#64748b] cursor-pointer select-none">
+          <label className="mt-3.5 inline-flex items-center justify-center gap-2 text-[13px] text-[#475569] leading-none cursor-pointer select-none">
             <input
               type="checkbox"
               checked={authorized}
@@ -78,9 +79,9 @@ export function LandingPage({
                 setAuthorized(e.target.checked);
                 if (e.target.checked && error?.startsWith('Tick')) setError(null);
               }}
-              className="h-4 w-4 rounded border-slate-300 accent-[#1d4ed8] cursor-pointer"
+              className="h-4 w-4 rounded border-slate-300 accent-[#1d4ed8] cursor-pointer shrink-0"
             />
-            I own this website or am authorised to check it
+            <span>I own this website or am authorised to check it</span>
           </label>
 
           {error && (
@@ -105,7 +106,7 @@ export function LandingPage({
         <button
           type="button"
           onClick={() => onLaunchConsole('external', 'website')}
-          className="text-left bg-white border border-[#e5e7eb] hover:border-[#bfdbfe] rounded-xl p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#e5e7eb] hover:border-[#bfdbfe] shadow-[0_1px_2px_rgba(15,23,42,0.03)] rounded-xl p-5 transition-colors cursor-pointer group"
         >
           <span className="inline-block text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#eff4ff] text-[#1d4ed8] mb-2.5">
             Free
@@ -121,7 +122,7 @@ export function LandingPage({
         <button
           type="button"
           onClick={() => onLaunchConsole('external', 'org')}
-          className="text-left bg-white border border-[#e5e7eb] hover:border-[#bfdbfe] rounded-xl p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#e5e7eb] hover:border-[#bfdbfe] shadow-[0_1px_2px_rgba(15,23,42,0.03)] rounded-xl p-5 transition-colors cursor-pointer group"
         >
           <span className="inline-block text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#eff4ff] text-[#1d4ed8] mb-2.5">
             Free
@@ -137,7 +138,7 @@ export function LandingPage({
         <button
           type="button"
           onClick={() => onLaunchConsole('workspace')}
-          className="text-left bg-white border border-[#e5e7eb] hover:border-[#cbd5e1] rounded-xl p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#e5e7eb] hover:border-[#cbd5e1] shadow-[0_1px_2px_rgba(15,23,42,0.03)] rounded-xl p-5 transition-colors cursor-pointer group"
         >
           <span className="inline-block text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#475569] mb-2.5">
             On your machine
@@ -155,7 +156,7 @@ export function LandingPage({
         <button
           type="button"
           onClick={onScanFolder}
-          className="text-[13px] font-medium text-[#64748b] hover:text-[#1d4ed8] underline-offset-4 hover:underline transition-colors cursor-pointer"
+          className="text-[13.5px] font-medium text-[#475569] hover:text-[#1d4ed8] underline-offset-4 hover:underline transition-colors cursor-pointer"
         >
           Or scan a local project folder directly in browser memory →
         </button>
