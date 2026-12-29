@@ -35,8 +35,8 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Free website security check
         </p>
-        <h1 className="mt-5 text-[34px] font-bold leading-[1.08] tracking-[-0.03em] text-[#0f172a] sm:text-[48px]">
-          Is your website safely set up?
+        <h1 className="mt-5 text-[32px] font-bold leading-[1.12] tracking-[-0.025em] text-[#0f172a] sm:text-[40px]">
+          Is your website<br />safely set up?
         </h1>
         <p className="mx-auto mt-4 max-w-[620px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">
           Get a grade from A to F in seconds, with the exact fixes in plain language.
