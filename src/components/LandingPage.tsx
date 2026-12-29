@@ -109,7 +109,7 @@ export function LandingPage({
           className="text-left bg-white border border-[#e5e7eb] hover:border-[#bfdbfe] shadow-[0_1px_2px_rgba(15,23,42,0.03)] rounded-xl p-5 transition-colors cursor-pointer group"
         >
           <span className="inline-block text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#eff4ff] text-[#1d4ed8] mb-2.5">
-            Free
+            Free quick scan
           </span>
           <b className="block text-[16px] font-semibold text-[#0f172a] mb-1 group-hover:text-[#1d4ed8] transition-colors">
             Website scan
@@ -124,8 +124,8 @@ export function LandingPage({
           onClick={() => onLaunchConsole('external', 'org')}
           className="text-left bg-white border border-[#e5e7eb] hover:border-[#bfdbfe] shadow-[0_1px_2px_rgba(15,23,42,0.03)] rounded-xl p-5 transition-colors cursor-pointer group"
         >
-          <span className="inline-block text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#eff4ff] text-[#1d4ed8] mb-2.5">
-            Free
+          <span className="inline-block text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#475569] mb-2.5">
+            Multi-site
           </span>
           <b className="block text-[16px] font-semibold text-[#0f172a] mb-1 group-hover:text-[#1d4ed8] transition-colors">
             Organisation scan

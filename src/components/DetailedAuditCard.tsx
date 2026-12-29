@@ -56,7 +56,7 @@ export function DetailedAuditCard({
   const briefText = [
     'Comply OS — Detailed Audit Request',
     `Target: ${targetUrl || hostname}`,
-    `Free Scan Result: ${grade} (${score}/100) · ${findingCount} finding(s)`,
+    `Quick Scan Result: ${grade} (${score}/100) · ${findingCount} finding(s)`,
     `Selected Plan: ${plan === 'monitoring' ? 'Continuous Monitoring' : 'One-Time Deep Audit'}`,
     ...(savedReceipt ? [`Email: ${savedReceipt.email}`, `Reference: ${savedReceipt.id}`] : []),
   ].join('\n');
@@ -130,11 +130,11 @@ export function DetailedAuditCard({
               <span className="font-mono text-[#1D4ED8]">{hostname}</span>?
             </h3>
             <p className="text-xs text-slate-600 max-w-xl">
-              Your free scan checked public headers &amp; TLS. Subscribe for full {subjectLabel} depth, ongoing alerts, and an executive fix plan.
+              Your free quick scan checked public headers, TLS &amp; email DNS. Subscribe for full {subjectLabel} depth, ongoing alerts, and an executive fix plan.
             </p>
           </div>
           <span className="px-2 py-1 rounded-md bg-white border border-slate-200 font-mono text-[11px] font-semibold text-slate-700 whitespace-nowrap">
-            Free: {grade} ({score}/100)
+            Quick scan: {grade} ({score}/100)
           </span>
         </div>
 

@@ -242,13 +242,13 @@ export function TrustView() {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Community</div>
-            <div className="text-2xl font-bold text-slate-900">₹0 <span className="text-xs font-normal text-slate-500">/ forever</span></div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Quick Scan</div>
+            <div className="text-2xl font-bold text-slate-900">Free <span className="text-xs font-normal text-slate-500">/ single-site check</span></div>
             <ul className="space-y-1.5 text-xs text-slate-700">
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Free Website &amp; Email DNS scan</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Org Scan (up to 10 sites)</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Local code, SBOM &amp; GitHub audits</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Support: GitHub Issues (best effort)</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Quick public website header &amp; TLS check</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Email DNS snapshot (SPF, DMARC, CAA)</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Top priority fixes to get started</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />No signup required</li>
             </ul>
           </div>
 
@@ -256,9 +256,9 @@ export function TrustView() {
             <div className="text-xs font-semibold uppercase tracking-wide text-[#1D4ED8]">SMB &amp; Growth Pilot</div>
             <div className="text-2xl font-bold text-slate-900">₹4,999 <span className="text-xs font-normal text-slate-600">/ mo (indicative)</span></div>
             <ul className="space-y-1.5 text-xs text-slate-700">
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Scheduled DNS/cert/header monitoring</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Shared team history &amp; Vendor Mode</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Branded DPDP Rule 6 evidence reports</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Org Scan (up to 10 sites) &amp; scheduled monitoring</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Local code, SBOM &amp; GitHub / CI audits</li>
+              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Shared team history, Vendor Mode &amp; DPDP reports</li>
               <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Target SLA: 1 business day (email)</li>
             </ul>
           </div>
