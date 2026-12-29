@@ -1,12 +1,18 @@
 # Comply OS
 
-**Find the security gaps attackers and auditors see first.**
+**Zero-upload cybersecurity audit for code, cloud, releases and external surface.**
 
-Comply OS is a zero-upload cybersecurity and outage-defense tool for websites,
-organisations and local codebases. Live app: https://complyos.online/
+Comply OS is a cybersecurity audit tool. Its core is a local audit of
+codebases, cloud/container configuration, dependencies and releases that
+runs entirely in the browser; website/organisation checks cover the
+external surface of the same audit. Live app: https://complyos.online/
 
 ## What it does
 
+- **Local code & release checks (50 rules)** — multi-language code,
+  Docker/Terraform/cloud, mobile, offline SBOM/CVEs, release diffs
+  (rollout gate), GitHub Actions CI audits, and DPDP Rule 6 / CERT-In /
+  RBI / SEBI mapping.
 - **Website scan** — read-only check of HTTP security headers, TLS
   protocol/chain/expiry, `http://` → `https://` redirect, and email DNS
   (SPF, DMARC including `pct=`, DKIM selectors, CAA, MX), plus publicly
@@ -16,10 +22,6 @@ organisations and local codebases. Live app: https://complyos.online/
   plain-English group summary, versioned scoring (`web-2026.12.3`) and
   split sub-scores for browser & connection safety (Headers & TLS) and
   email spoofing protection (Email DNS).
-- **Local code & release checks (50 rules)** — multi-language code,
-  Docker/Terraform/cloud, mobile, offline SBOM/CVEs, release diffs
-  (rollout gate), GitHub Actions CI audits, and DPDP Rule 6 / CERT-In /
-  RBI / SEBI mapping.
 
 ## What leaves your device?
 

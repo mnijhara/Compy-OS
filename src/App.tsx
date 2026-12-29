@@ -448,7 +448,7 @@ export default function App() {
 
   const activeToolLabel = useMemo(() => {
     if (activeNav === 'external' && externalMode === 'github') return 'GitHub & CI audit';
-    return TOOL_MENU_ITEMS.find((i) => i.id === activeNav && !i.externalMode)?.label ?? 'Code & tools';
+    return TOOL_MENU_ITEMS.find((i) => i.id === activeNav && !i.externalMode)?.label ?? 'Audit tools';
   }, [activeNav, externalMode]);
 
   const navBtnClass = (active: boolean) =>
@@ -480,6 +480,14 @@ export default function App() {
               className={navBtnClass(isHomeActive)}
             >
               Home
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('workspace')}
+              aria-current={viewMode === 'console' && activeNav === 'workspace' ? 'page' : undefined}
+              className={navBtnClass(viewMode === 'console' && activeNav === 'workspace')}
+            >
+              Code audit
             </button>
             <button
               type="button"
@@ -522,7 +530,7 @@ export default function App() {
                 aria-haspopup="menu"
                 className={`${navBtnClass(isToolsActive)} inline-flex items-center gap-1`}
               >
-                {isToolsActive ? activeToolLabel : 'Code & tools'}
+                {isToolsActive ? activeToolLabel : 'Audit tools'}
                 <ChevronDown
                   className={`h-3.5 w-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`}
                   aria-hidden="true"
@@ -600,6 +608,13 @@ export default function App() {
           </button>
           <button
             type="button"
+            onClick={() => navigateTo('workspace')}
+            className={`w-full text-left ${navBtnClass(viewMode === 'console' && activeNav === 'workspace')}`}
+          >
+            Code audit
+          </button>
+          <button
+            type="button"
             onClick={() => navigateTo('external', 'website')}
             className={`w-full text-left ${navBtnClass(isWebsiteActive)}`}
           >
@@ -628,7 +643,7 @@ export default function App() {
           </button>
           <div className="pt-2 mt-2 border-t border-[#e5e7eb] space-y-0.5">
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
-              Code &amp; tools
+              Audit tools
             </div>
             {TOOL_MENU_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -784,7 +799,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white mt-12">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-[11.5px]">v1.18.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.19.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}

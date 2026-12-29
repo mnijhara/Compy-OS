@@ -5,8 +5,10 @@
  * (two months free). Razorpay plan IDs are configured server-side
  * (see MONETIZATION.md); the browser never sees secret keys.
  *
- * Positioning: the free scan is the wedge. People pay for the
- * second scan — change alerts, history and proof for auditors.
+ * Positioning: Comply OS is a cybersecurity AUDIT tool. The free local
+ * audit is the wedge; subscriptions pay for current rulepacks, release
+ * gates, team history, evidence packs and external-surface monitoring
+ * between audits. Website scan is one external check, not the product.
  */
 export type PlanId = 'free' | 'watch' | 'growth' | 'enterprise';
 export type BillingCycle = 'monthly' | 'annual';
@@ -25,29 +27,33 @@ export interface Plan {
 export const PLANS: Plan[] = [
   {
     id: 'free',
-    name: 'Quick Scan',
-    tagline: 'See where you stand today',
+    name: 'Free Audit',
+    tagline: 'Audit a codebase locally, right now',
     monthlyInr: 0,
-    domains: '1 website, on demand',
+    domains: 'Local projects, on demand',
     features: [
-      'Website grade A–F with exact fixes',
-      'Browser & connection safety (Headers & TLS)',
-      'Email spoofing protection (SPF · DMARC · DKIM)',
-      'Certificate expiry date',
-      'Local code checks — nothing uploaded',
-      'No signup',
+      '50 local rules: code, cloud, containers, mobile',
+      'Secrets, injection, XSS, SSRF and outage-risk checks',
+      'Offline SBOM / known-vulnerability check',
+      'Release diff with pass / warn / block verdict',
+      'External website check included',
+      'Nothing uploaded · no signup',
     ],
-    cta: 'Scan free',
+    cta: 'Audit free',
   },
   {
     id: 'watch',
-    name: 'Watch',
-    tagline: 'Never be surprised by an expiry or a bad deploy',
+    name: 'Pro Audit',
+    tagline: 'For developers and small teams shipping weekly',
     monthlyInr: 499,
-    domains: 'Up to 3 domains',
+    domains: 'Up to 3 projects + 3 domains watched',
     features: [
-      'Everything in Quick Scan',
-      'Daily checks of certificate, domain expiry and email DNS',
+      'Everything in Free Audit',
+      'Always-current rulepack as new CVEs and rules land',
+      'Audit history, suppressions and risk acceptance',
+      'GitHub Actions CI and branch-protection audit',
+      'DPDP Rule 6 / CERT-In evidence export (PDF/MD/JSON)',
+      'External-surface monitoring between audits',
       'Alerts at 30/14/7/3/1 days before certificate or domain expiry',
       'Before/after alert when SPF, DMARC or a security header changes',
       'Monthly summary email — even when nothing needs attention',
@@ -55,24 +61,24 @@ export const PLANS: Plan[] = [
       'Dated PDF report for your board or client',
       'Email support',
     ],
-    cta: 'Start watching',
+    cta: 'Start Pro Audit',
     highlighted: true,
   },
   {
     id: 'growth',
-    name: 'Growth',
-    tagline: 'For groups, agencies and multi-site organisations',
+    name: 'Team Audit',
+    tagline: 'For product teams, agencies and multi-site organisations',
     monthlyInr: 1999,
-    domains: 'Up to 10 domains',
+    domains: 'Up to 10 projects + 10 domains watched',
     features: [
-      'Everything in Watch',
-      'Organisation scan — worst site first, group summary',
-      'Same-day change alerts across all 10 domains',
-      'DPDP Rule 6 / CERT-In mapped evidence pack',
-      'Team seats and shared history',
+      'Everything in Pro Audit',
+      'Team seats, shared audit history and policy thresholds',
+      'Organisation external-surface rollup, worst site first',
+      'RBI / SEBI mapping alongside DPDP and CERT-In',
+      'Vendor and client evidence packs',
       'Priority support (1 business day)',
     ],
-    cta: 'Start Growth',
+    cta: 'Start Team Audit',
   },
   {
     id: 'enterprise',

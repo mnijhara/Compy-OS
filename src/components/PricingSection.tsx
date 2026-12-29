@@ -35,7 +35,7 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
     }
     const cleanedDomain = domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(cleanedDomain)) {
-      setError('Enter the domain to watch, e.g. yourcompany.com');
+      setError('Enter your primary domain, e.g. yourcompany.com');
       return;
     }
     setBusy(true);
@@ -83,11 +83,12 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
     <section aria-label="Pricing" className={compact ? '' : 'py-4'}>
       <div className="text-center">
         <h2 className="text-[26px] font-bold tracking-[-0.02em] text-[#0f172a] sm:text-[32px]">
-          Free to check. Paid to stay protected.
+          Free to audit. Paid to stay audit-ready.
         </h2>
         <p className="mx-auto mt-2 max-w-[620px] text-[15px] leading-relaxed text-[#64748b]">
-          The first scan is free, with no signup. Subscriptions watch your domains and
-          alert you when something changes — before it becomes an outage or a spoofed email.
+          The local audit is free, with no signup and nothing uploaded. Subscriptions keep
+          rulepacks current, gate your releases, preserve team evidence, and watch your
+          external surface between audits.
         </p>
         <div className="mt-6 inline-flex items-center rounded-full border border-[#e5e7eb] bg-white p-1" role="group" aria-label="Billing cycle">
           {(['monthly', 'annual'] as BillingCycle[]).map((c) => (
@@ -232,7 +233,7 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
             </div>
             <label className="mt-5 block text-[13px] font-semibold text-[#334155]" htmlFor="checkout-email">Work email</label>
             <input id="checkout-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#e5e7eb] px-3 text-[16px] text-[#0f172a] outline-none focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/10" />
-            <label className="mt-4 block text-[13px] font-semibold text-[#334155]" htmlFor="checkout-domain">Domain to watch</label>
+            <label className="mt-4 block text-[13px] font-semibold text-[#334155]" htmlFor="checkout-domain">Primary domain (for external monitoring)</label>
             <input id="checkout-domain" type="text" required value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="yourcompany.com" autoCapitalize="none" spellCheck={false} className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#e5e7eb] px-3 text-[16px] text-[#0f172a] outline-none focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/10" />
             {error && <p role="alert" className="mt-3 text-[13px] font-medium text-[#b91c1c]">{error}</p>}
             <button type="submit" disabled={busy} className="mt-5 inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1d4ed8] px-4 text-[15px] font-semibold text-white transition hover:bg-[#1e40af] disabled:opacity-60">
