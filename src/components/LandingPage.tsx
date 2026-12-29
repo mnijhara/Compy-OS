@@ -84,55 +84,6 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           </button>))}
       </section>
 
-      <section aria-label="Sample report" className="mx-auto mt-12 max-w-[760px] lg:mt-16">
-        {/* Sample report — demo data only, no fixed real website */}
-        <div aria-label="Sample audit report preview" className="min-w-0 overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_28px_60px_rgba(15,23,42,0.13)] ring-1 ring-[#0f172a]/[0.03] transition duration-300 hover:-translate-y-1 hover:shadow-[0_36px_70px_rgba(15,23,42,0.16)]">
-          <div className="flex items-center gap-3 border-b border-[#eef2f7] bg-gradient-to-r from-[#f8fafc] to-white px-5 py-3.5">
-            <span aria-hidden="true" className="flex gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#fca5a5]" /><span className="h-2.5 w-2.5 rounded-full bg-[#fcd34d]" /><span className="h-2.5 w-2.5 rounded-full bg-[#86efac]" />
-            </span>
-            <span className="min-w-0 truncate text-[13px] font-semibold text-[#0f172a]">Sample audit report</span>
-            <span className="ml-auto shrink-0 rounded-full bg-[#eff4ff] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#1d4ed8]">Demo data</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 px-5 pt-6 sm:px-6">
-            <div className="grid h-[68px] w-[68px] shrink-0 place-items-center rounded-2xl bg-gradient-to-b from-[#fffbeb] to-[#fef3c7] text-[15px] font-bold tracking-wide text-[#b45309] ring-1 ring-[#fde68a]">WARN</div>
-            <div className="min-w-0 flex-1 basis-40">
-              <p className="truncate text-[17px] font-bold tracking-tight text-[#0f172a]">payments-api · local audit</p>
-              <p className="mt-0.5 text-[13.5px] leading-snug text-[#64748b]">Release verdict: WARN. Two high findings to fix before shipping.</p>
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="text-[26px] font-bold leading-none tabular-nums tracking-tight text-[#0f172a]">71<span className="text-[13px] font-medium text-[#64748b]"> / 100</span></p>
-              <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-[#94a3b8]">Audit score</p>
-            </div>
-          </div>
-          <div className="px-5 pt-4 sm:px-6" aria-hidden="true">
-            <div className="h-2 overflow-hidden rounded-full bg-[#eef2f7]">
-              <div className="h-full w-[71%] rounded-full bg-gradient-to-r from-[#f59e0b] to-[#fbbf24]" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-3 px-5 pt-5 min-[420px]:grid-cols-2 sm:px-6">
-            <div className="rounded-xl border border-[#eef2f7] bg-[#fcfdfe] px-4 py-3.5">
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-[#64748b]">Security findings</p>
-              <p className="mt-1 text-[20px] font-bold tabular-nums text-[#0f172a]">7 <span className="text-[12px] font-medium text-[#b91c1c]">2 high</span> <span className="text-[12px] font-medium text-[#64748b]">· 5 medium</span></p>
-            </div>
-            <div className="rounded-xl border border-[#eef2f7] bg-[#fcfdfe] px-4 py-3.5">
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-[#64748b]">Outage-risk findings</p>
-              <p className="mt-1 text-[20px] font-bold tabular-nums text-[#0f172a]">4 <span className="text-[12px] font-medium text-[#64748b]">timeouts · retries · replicas</span></p>
-            </div>
-          </div>
-          <div className="px-5 py-6 sm:px-6">
-            <p className="mb-2.5 text-[11.5px] font-bold uppercase tracking-[0.08em] text-[#64748b]">Fix these first</p>
-            <ul className="divide-y divide-[#eef2f7] overflow-hidden rounded-xl border border-[#e5e7eb]">
-              {[['High','Hardcoded secret in source code','Rotate it, move to env/secret manager · SEC rule'],['High','SQL query built with string interpolation','Use parameterised queries · injection risk'],['Medium','Container runs as privileged root','Drop privileges, pin image digest · cloud rule']].map(([severity,title,detail])=>(
-                <li key={title} className="flex items-start gap-3 bg-white px-4 py-3.5 transition hover:bg-[#f8fafc]">
-                  <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${severity==='High'?'bg-[#fef2f2] text-[#b91c1c] ring-1 ring-[#fecaca]':'bg-[#fffbeb] text-[#b45309] ring-1 ring-[#fde68a]'}`}>{severity}</span>
-                  <span className="min-w-0"><span className="block text-[14px] font-semibold leading-snug text-[#0f172a]">{title}</span><span className="mt-0.5 block text-[12.5px] leading-snug text-[#64748b]">{detail}</span></span>
-                </li>))}
-            </ul>
-            <p className="mt-4 flex items-start gap-2 text-[12.5px] leading-relaxed text-[#64748b]"><BellRing className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Every finding maps to DPDP Rule 6, CERT-In, RBI and SEBI controls for your evidence pack.</p>
-          </div>
-        </div>
-      </section>
 
       <section className="mt-16 rounded-3xl border border-[#e5e7eb] bg-gradient-to-b from-white to-[#f8fafc] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-9 lg:mt-24">
         <div className="flex items-start gap-3.5">
@@ -175,31 +126,6 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
       </section>
 
       <div className="mt-20 lg:mt-28" id="pricing">
-        <section className="py-4" aria-label="What Comply OS covers">
-          <p className="text-center text-[11.5px] font-bold uppercase tracking-[0.08em] text-[#1d4ed8]">Coverage</p>
-          <h2 className="mt-2 text-center text-[28px] font-bold tracking-tight text-[#0f172a]">Four pillars, one honest tool</h2>
-          <div className="mt-9 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
-            {[
-              ['External risk visibility','Headers, TLS, email spoofing protection, exposed paths — one site free, up to 10 in an organisation scan, monitored for drift.'],
-              ['Zero-upload internal security','80 local rules for code, cloud, containers and mobile, offline SBOM/CVEs, git-history secrets and CI audit. Code never leaves your machine.'],
-              ['Board-ready reporting','Plain-English verdicts, versioned scoring, risk acceptance and evidence mapped to DPDP Rule 6, CERT-In, RBI and SEBI.'],
-              ['Trust you can verify','Open-source scanner, strict CSP, SSRF-hardened backend and stated limits. Check the network tab yourself.'],
-            ].map(([title,body]) => (
-              <article key={title} className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-[#bfdbfe] hover:shadow-[0_14px_30px_rgba(29,78,216,0.10)]">
-                <h3 className="text-[15.5px] font-bold tracking-tight text-[#0f172a]">{title}</h3>
-                <p className="mt-2 text-[13.5px] leading-relaxed text-[#64748b]">{body}</p>
-              </article>
-            ))}
-          </div>
-          <p className="mx-auto mt-8 max-w-[820px] text-center text-[13.5px] leading-relaxed text-[#64748b]">
-            Built for the attacks happening now: leaked client certificates replayed against
-            payout APIs, cloud/container compromise, forged webhooks, JWT bypass, metadata-endpoint
-            credential theft and machine-speed payout flooding. Rulepack 2026.12.6 checks for each
-            pattern — cert/key material in repos, payout guards, reconciliation drift-freeze,
-            request signing beyond mTLS, rate limits and admin-route auth — and Vendor Mode lets
-            clients ask software vendors to prove security without sharing their IP.
-          </p>
-        </section>
         <PricingSection compact onScanFree={() => onLaunchConsole('external', 'website')} />
       </div>
     </div>
