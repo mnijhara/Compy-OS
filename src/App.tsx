@@ -619,12 +619,12 @@ export default function App() {
 
       {/* Main Content */}
       <main
-        className={`flex-1 w-full mx-auto px-4 sm:px-6 ${
+        className={`w-full mx-auto px-4 sm:px-6 ${
           viewMode === 'landing'
             ? 'max-w-[1040px] py-10 sm:py-12'
             : isWideConsole
-              ? 'max-w-[1280px] py-7'
-              : 'max-w-[1040px] py-8 sm:py-10'
+              ? 'flex-1 max-w-[1280px] py-7'
+              : 'flex-1 max-w-[1040px] py-8 sm:py-10'
         }`}
       >
         {viewMode === 'landing' ? (
@@ -732,10 +732,10 @@ export default function App() {
       </main>
 
       {/* Quiet minimal footer */}
-      <footer className="no-print border-t border-[#e5e7eb] bg-white/60 mt-10">
+      <footer className="no-print border-t border-[#e5e7eb] bg-white mt-12">
         <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#64748b]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-mono text-[11.5px]">v1.15.1 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.15.2 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
