@@ -70,7 +70,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
       <section aria-label="Ways to use Comply OS" className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-3 lg:mt-16 lg:gap-5">
         {[
           {icon:Globe2,badge:'Free · 5 seconds',title:'Website scan',body:'Grade A–F for headers, TLS, email spoofing protection and exposed paths, with exact fixes in plain language.',action:()=>onLaunchConsole('external','website')},
-          {icon:Building2,badge:'Up to 10 sites',title:'Organisation scan',body:'Check every site in your group at once, worst first, with a plain-English group summary for leadership.',action:()=>onLaunchConsole('external','org')},
+          {icon:Building2,badge:'Free · 3 sites',title:'Organisation scan',body:'Check up to 3 sites in your group free, worst first, with a plain-English group summary. Paid plans cover more sites, with monitoring and alerts.',action:()=>onLaunchConsole('external','org')},
           {icon:FileSearch,badge:'On your machine',title:'Code and release checks',body:`${BUILTIN_RULES.length} local rules for code, cloud, containers, dependencies and CI, plus a pass / warn / block release gate. Nothing is uploaded.`,action:()=>onLaunchConsole('workspace')},
         ].map((card)=>(
           <button key={card.title} type="button" onClick={card.action} className="group min-h-[48px] cursor-pointer rounded-2xl border border-[#e5e7eb] bg-white p-6 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-1 hover:border-[#bfdbfe] hover:shadow-[0_18px_36px_rgba(29,78,216,0.12)] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25 active:translate-y-0">

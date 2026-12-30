@@ -17,7 +17,7 @@ interface LegalDocument {
 }
 
 const CONTACT_EMAIL = 'hello@complyos.online';
-const LAST_UPDATED = '29 December 2026';
+const LAST_UPDATED = '30 December 2026';
 
 const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
   terms: {
@@ -29,7 +29,7 @@ const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
       {
         heading: '1. What Comply OS is',
         paragraphs: [
-          'Comply OS (complyos.online) is a defensive security-checking tool. It provides a free read-only website scan (public security headers, TLS certificate, redirects and email DNS records such as SPF, DMARC, DKIM, CAA and MX), organisation scans of up to 10 sites, local code and release checks that run in your browser, and paid subscriptions that re-scan your domains on a schedule and alert you when something changes.',
+          'Comply OS (complyos.online) is a defensive security-checking tool. It provides a free read-only website scan (public security headers, TLS certificate, redirects and email DNS records such as SPF, DMARC, DKIM, CAA and MX), organisation scans (free for up to 3 sites; paid plans cover more), local code and release checks that run in your browser, vendor fix links you can send to the person who owns a fix, and paid subscriptions that re-scan your domains on a schedule and alert you when something changes.',
         ],
       },
       {
@@ -53,8 +53,9 @@ const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
       {
         heading: '4. Subscriptions and billing',
         bullets: [
-          'Paid plans (Watch and Growth) are subscriptions billed in Indian Rupees (INR) through Razorpay, which supports UPI, cards and netbanking. We never see or store your card or UPI credentials.',
-          'Prices shown on the Pricing page exclude GST. GST, where applicable, is added at checkout and shown on your invoice.',
+          'Until checkout is switched on, paid plans are a waitlist only: joining the waitlist takes no payment, asks for no card or UPI details, and creates no subscription. We will email you before any payment is ever taken.',
+          'Once checkout is live, paid plans (Growth and Business) are subscriptions billed in Indian Rupees (INR) through Razorpay, which supports UPI, cards and netbanking. We never see or store your card or UPI credentials.',
+          'Prices shown on the Pricing page exclude GST. GST, where applicable, is added at checkout, and you receive a GST invoice for each charge.',
           'Subscriptions renew automatically at the end of each monthly or annual period until you cancel. Razorpay sends a pre-debit notification before each renewal charge, as required for recurring payments in India.',
           'You can cancel at any time from your account page or by emailing us. Cancellation stops future renewals; access continues until the end of the period you have already paid for. See our Refunds & Cancellation page for the money-back terms.',
           'If a renewal payment fails, we may retry it and will notify you. If payment still cannot be collected, monitoring may be paused or the subscription cancelled.',
@@ -78,25 +79,32 @@ const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
         ],
       },
       {
-        heading: '7. Availability and changes to the service',
+        heading: '7. Vendor fix links and dashboard',
+        paragraphs: [
+          'When you send a fix to a vendor, the link itself carries that one fix — domain, finding, exact record and due date — in the part of the URL after the # sign. That fragment is not sent to our server and the assignment is not stored by us. Anyone with the link can open it without an account, so treat it like the fix details it contains and share it only with the vendor who owns the fix. Links expire, and a fix is closed only when a rescan confirms it — a vendor marking it done is not proof on its own.',
+          'Your dashboard of assigned fixes is stored in your own browser until account sync is switched on. Clearing browser storage removes it, and it will not appear on another device.',
+        ],
+      },
+      {
+        heading: '8. Availability and changes to the service',
         paragraphs: [
           'We work to keep Comply OS available and accurate, but scans depend on third-party DNS, networks and the target website itself, so occasional delays, incomplete results or downtime can happen. We may add, change or remove checks; scoring changes are versioned and shown on each report.',
         ],
       },
       {
-        heading: '8. Liability',
+        heading: '9. Liability',
         paragraphs: [
           'To the maximum extent permitted by Indian law, Comply OS is provided “as is” without warranties of any kind. Our total liability arising from the service is capped at the subscription fees you paid us in the three months before the event giving rise to the claim. We are not liable for indirect or consequential losses, including lost profits, lost data or business interruption. Nothing in these terms limits liability that cannot be limited under applicable law.',
         ],
       },
       {
-        heading: '9. Governing law',
+        heading: '10. Governing law',
         paragraphs: [
           'These terms are governed by the laws of India. Disputes will first be attempted to be resolved in good faith by email; failing that, they are subject to the jurisdiction of the competent courts in India.',
         ],
       },
       {
-        heading: '10. Changes to these terms',
+        heading: '11. Changes to these terms',
         paragraphs: [
           'If we make a material change, we will update the date at the top of this page and, for subscribers, notify you by email before it takes effect. Continuing to use Comply OS after that means you accept the updated terms.',
         ],
@@ -106,7 +114,7 @@ const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
   refunds: {
     title: 'Refunds & Cancellation',
     intro:
-      'Cancel whenever you like. This page explains exactly what happens to your access and your money when you do.',
+      'Cancel whenever you like. Until checkout is switched on, joining the waitlist takes no payment, so there is nothing to refund. Once subscriptions are live, this page explains exactly what happens to your access and your money when you cancel.',
     icon: RotateCcw,
     sections: [
       {
@@ -180,8 +188,12 @@ const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
         heading: '2. What we store',
         bullets: [
           'Free scan: results stay in your browser. We do not store your free-scan reports on our server.',
-          'Subscriptions and alerts: to watch a domain we must store your email address, the domain(s) to monitor, your plan, and the scan history and alert records for those domains.',
-          'Early-access and contact requests: the email address and note you send us.',
+          'Account: your email address, a hashed sign-in (magic-link) token, and your session, so you can sign in without a password.',
+          'Monitored domains: the domain(s) you ask us to watch, scan snapshots of their public headers/TLS/email DNS, and the alert email address — kept while monitoring is active.',
+          'Subscription: your plan, subscription status and Razorpay subscription/payment IDs, so we can activate, renew and invoice your plan. Never card or UPI credentials.',
+          'Vendor fix links: the fix data travels inside the link fragment (after the # sign), which browsers do not send to our server. We do not store vendor assignments server-side.',
+          'Dashboard: your assigned-fix list is stored in your own browser until account sync is switched on.',
+          'Waitlist and contact requests: the email address, domain and note you send us. Joining the waitlist takes no payment.',
           'Basic server logs (IP address, time, page requested) for security and abuse prevention, kept for a short period.',
         ],
       },
@@ -194,7 +206,7 @@ const DOCUMENTS: Record<LegalPageKind, LegalDocument> = {
       {
         heading: '4. Cookies and browser storage',
         paragraphs: [
-          'Comply OS does not use advertising or cross-site tracking cookies. We use your browser’s local storage to remember things on your own device — for example your scan settings, local audit history, and your account sign-in session. Clearing your browser storage removes this data from your device.',
+          'Comply OS does not use advertising or cross-site tracking cookies. We use your browser’s local storage to remember things on your own device — for example your scan settings, local audit history, your dashboard of assigned vendor fixes, and your account sign-in session. Clearing your browser storage removes this data from your device.',
         ],
       },
       {

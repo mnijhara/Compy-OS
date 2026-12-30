@@ -8,7 +8,10 @@ import {
   Loader2,
   Printer,
   RefreshCw,
+  Mail,
+  MessageCircle,
   Upload,
+  X,
 } from 'lucide-react';
 import { redactSecrets } from '../engine/export';
 import { buildJiraTicketText } from '../engine/enterprise';
@@ -252,6 +255,13 @@ export function ExternalAuditView({
   const { targetUrl, webSnapshot, repoInput, ghJsonInput, workflowInput } = externalState;
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  // Send-to-vendor assign panel
+  const [assignFinding, setAssignFinding] = useState<ExternalFinding | null>(null);
+  const [vendorName, setVendorName] = useState('');
+  const [vendorEmail, setVendorEmail] = useState('');
+  const [vendorDueDate, setVendorDueDate] = useState('');
+  const [assignFeedback, setAssignFeedback] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [syncedNotice, setSyncedNotice] = useState(false);
 
   // Website scan states
@@ -431,10 +441,10 @@ export function ExternalAuditView({
       return;
     }
 
-    const batch = uniqueUrls.slice(0, 10);
+    const batch = uniqueUrls.slice(0, 3);
     setOrgError(
-      uniqueUrls.length > 10
-        ? `Scanning the first 10 sites (${uniqueUrls.length} entered).`
+      uniqueUrls.length > 3
+        ? `Free Organisation scan covers 3 sites — Growth/Business cover more with monitoring. Scanning the first 3 of ${uniqueUrls.length} entered.`
         : invalid.length > 0
           ? `Skipped invalid entry: ${invalid.slice(0, 3).join(', ')}`
           : null
@@ -582,6 +592,215 @@ export function ExternalAuditView({
     onChangeMode('website');
   }
 
+
+  function defaultDueDateValue(): string {
+    const d = new Date(Date.now() + 7 * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function openAssignPanel(f: ExternalFinding) {
+    setAssignFinding(f);
+    setVendorName('');
+    setVendorEmail('');
+    setVendorDueDate(defaultDueDateValue());
+    setAssignFeedback(null);
+    setAssignError(null);
+  }
+
+  function closeAssignPanel() {
+    setAssignFinding(null);
+    setAssignFeedback(null);
+    setAssignError(null);
+  }
+
+  // Escape closes the assign panel
+  useEffect(() => {
+    if (!assignFinding) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAssignPanel();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [assignFinding]);
+
+  function buildAssignment(f: ExternalFinding) {
+    return {
+      domain: webResult.hostname,
+      findingId: f.id,
+      title: f.title,
+      severity: f.severity,
+      fixRecord: f.fixCommand,
+      remediation: f.remediation,
+      vendorName: vendorName.trim() || undefined,
+      dueDate: vendorDueDate
+        ? new Date(`${vendorDueDate}T23:59:59`).toISOString()
+        : new Date(Date.now() + 7 * 86400000).toISOString(),
+    };
+  }
+
+  function vendorMessage(f: ExternalFinding, link: string): string {
+    const hello = vendorName.trim() ? `Hello ${vendorName.trim()},` : 'Hello,';
+    const due = vendorDueDate
+      ? ` Please complete it by ${new Date(`${vendorDueDate}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.`
+      : '';
+    return `${hello} one security fix for ${webResult.hostname}: ${f.title}.${due} Exact record and steps (no login needed): ${link} Please mark it done there — we will rescan to confirm.`;
+  }
+
+  /** Build link, save as assigned, return {link, message} or null on validation error. */
+  function prepareVendorShare(f: ExternalFinding): { link: string; message: string } | null {
+    const email = vendorEmail.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAssignError('That vendor email does not look valid. Fix it or leave it blank.');
+      return null;
+    }
+    setAssignError(null);
+    const assignment = buildAssignment(f);
+    const link = buildVendorFixLink(window.location.origin + window.location.pathname, assignment);
+    const now = new Date().toISOString();
+    saveFixAssignment({
+      id: `${webResult.hostname}-${f.id}`,
+      assignment,
+      status: 'assigned',
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { link, message: vendorMessage(f, link) };
+  }
+
+  const assignPanel = assignFinding ? (
+    <div
+      className="no-print fixed inset-0 z-50 grid place-items-end bg-slate-950/55 backdrop-blur-sm sm:place-items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Send fix to vendor: ${assignFinding.title}`}
+      onClick={(e) => { if (e.target === e.currentTarget) closeAssignPanel(); }}
+    >
+      <div className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-[520px] sm:rounded-3xl sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[18px] font-bold tracking-tight text-[#0f172a]">Send to vendor</h2>
+            <p className="mt-0.5 text-[13.5px] leading-snug text-[#64748b]">
+              {assignFinding.title} · {webResult.hostname}. Your vendor gets one no-login link with the
+              exact fix. It expires in 14 days and closes only when a rescan confirms it.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={closeAssignPanel}
+            aria-label="Close send to vendor panel"
+            className="inline-flex min-h-[48px] min-w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#e5e7eb] text-[#334155] hover:bg-[#f8fafc] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="vendor-name" className="mb-1 block text-[13px] font-semibold text-[#0f172a]">
+              Vendor name <span className="font-normal text-[#64748b]">(who owns this fix?)</span>
+            </label>
+            <input
+              id="vendor-name"
+              type="text"
+              autoComplete="organization"
+              value={vendorName}
+              onChange={(e) => setVendorName(e.target.value)}
+              placeholder="e.g. Sharma Web Solutions"
+              className="min-h-[52px] w-full rounded-xl border border-[#e5e7eb] bg-white px-3.5 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/15"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="vendor-email" className="mb-1 block text-[13px] font-semibold text-[#0f172a]">
+                Vendor email <span className="font-normal text-[#64748b]">(optional)</span>
+              </label>
+              <input
+                id="vendor-email"
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                value={vendorEmail}
+                onChange={(e) => setVendorEmail(e.target.value)}
+                placeholder="vendor@example.in"
+                className="min-h-[52px] w-full rounded-xl border border-[#e5e7eb] bg-white px-3.5 text-[16px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/15"
+              />
+            </div>
+            <div>
+              <label htmlFor="vendor-due" className="mb-1 block text-[13px] font-semibold text-[#0f172a]">
+                Due date
+              </label>
+              <input
+                id="vendor-due"
+                type="date"
+                value={vendorDueDate}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setVendorDueDate(e.target.value)}
+                className="min-h-[52px] w-full rounded-xl border border-[#e5e7eb] bg-white px-3.5 text-[16px] text-[#0f172a] outline-none focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/15"
+              />
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-[13px] font-semibold text-[#0f172a]">Message preview</p>
+            <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-[#eef2f7] bg-[#f8fafc] px-3.5 py-3 text-[13.5px] leading-relaxed text-[#334155]">
+              {vendorMessage(assignFinding, '[vendor link]')}
+            </p>
+          </div>
+
+          {assignError && (
+            <p role="alert" className="rounded-lg bg-[#fef2f2] px-3 py-2 text-[13.5px] font-medium text-[#b91c1c]">{assignError}</p>
+          )}
+          {assignFeedback && (
+            <p role="status" className="rounded-lg bg-[#f0fdf4] px-3 py-2 text-[13.5px] font-medium text-[#15803d]">{assignFeedback}</p>
+          )}
+
+          <div className="grid gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => {
+                const prepared = prepareVendorShare(assignFinding);
+                if (!prepared) return;
+                navigator.clipboard?.writeText(prepared.link).catch(() => {});
+                setAssignFeedback('Vendor link copied — saved to your dashboard as assigned.');
+              }}
+              className="inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1d4ed8] px-4 text-[14.5px] font-semibold text-white shadow-[0_10px_24px_rgba(29,78,216,0.28)] transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/35"
+            >
+              <Copy className="h-4 w-4" aria-hidden="true" /> Copy vendor link
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const prepared = prepareVendorShare(assignFinding);
+                if (!prepared) return;
+                window.open(`https://wa.me/?text=${encodeURIComponent(prepared.message)}`, '_blank', 'noopener,noreferrer');
+                setAssignFeedback('WhatsApp opened — saved to your dashboard as assigned.');
+              }}
+              className="inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] px-4 text-[14.5px] font-semibold text-[#15803d] transition hover:bg-[#dcfce7] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#15803d]/25"
+            >
+              <MessageCircle className="h-4 w-4" aria-hidden="true" /> Share on WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const prepared = prepareVendorShare(assignFinding);
+                if (!prepared) return;
+                const subject = `Security fix for ${webResult.hostname}: ${assignFinding.title}`;
+                window.location.href = `mailto:${encodeURIComponent(vendorEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(prepared.message)}`;
+                setAssignFeedback('Email opened — saved to your dashboard as assigned.');
+              }}
+              className="inline-flex min-h-[52px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#e5e7eb] bg-white px-4 text-[14.5px] font-semibold text-[#0f172a] transition hover:bg-[#f8fafc] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25"
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" /> Send by email
+            </button>
+          </div>
+          <p className="text-center text-[12.5px] text-[#64748b]">
+            Nothing is stored on our server — the fix travels inside the link. Track it in Dashboard.
+          </p>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   function renderFindingRow(
     f: ExternalFinding,
     openMap: Record<string, boolean>,
@@ -661,22 +880,11 @@ export function ExternalAuditView({
               {prefix !== 'gh' && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const vendorName = window.prompt('Vendor name (who owns this fix)?', '') ?? undefined;
-                    const assignment = {
-                      domain: webResult.hostname, findingId: f.id, title: f.title, severity: f.severity,
-                      fixRecord: f.fixCommand, remediation: f.remediation,
-                      vendorName: vendorName?.trim() || undefined,
-                      dueDate: new Date(Date.now() + 7 * 86400000).toISOString(),
-                    };
-                    const link = buildVendorFixLink(window.location.origin + window.location.pathname, assignment);
-                    saveFixAssignment({ id: `${webResult.hostname}-${f.id}`, assignment, status: 'assigned', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-                    copyWithFeedback(`vendor-${key}`, link);
-                  }}
-                  className="text-[#1d4ed8] hover:underline cursor-pointer min-h-[36px] inline-flex items-center font-semibold"
-                  title="Copy a no-login link with the exact fix for your vendor. Expires in 14 days."
+                  onClick={() => openAssignPanel(f)}
+                  className="text-[#1d4ed8] hover:underline cursor-pointer min-h-[48px] inline-flex items-center font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/40 rounded-md px-1"
+                  title="Assign this fix to your vendor with a no-login link. Expires in 14 days."
                 >
-                  {copiedKey === `vendor-${key}` ? 'Vendor link copied' : 'Send to vendor'}
+                  Send to vendor
                 </button>
               )}
             </div>
@@ -695,6 +903,7 @@ export function ExternalAuditView({
 
     return (
       <div className="space-y-0">
+        {assignPanel}
         {/* Print-only header */}
         <div className="print-only mb-5 pb-3 border-b border-[#e5e7eb]">
           <div className="text-[18px] font-bold text-[#0f172a]">Comply OS — Website Security Report</div>
@@ -1269,6 +1478,7 @@ export function ExternalAuditView({
 
     return (
       <div className="space-y-0">
+        {assignPanel}
         {/* Print-only header */}
         <div className="print-only mb-5 pb-3 border-b border-[#e5e7eb]">
           <div className="text-[18px] font-bold text-[#0f172a]">{orgName}</div>
@@ -1290,7 +1500,7 @@ export function ExternalAuditView({
             <div className="text-[14px] text-[#64748b]">
               {hasResults
                 ? `${orgEntries.length} website${orgEntries.length === 1 ? '' : 's'} · ${formatScanTime(orgLastScannedAt)}`
-                : 'Scan up to 10 websites of one organisation in a single view'}
+                : 'Free Organisation scan covers 3 sites — Growth/Business cover more with monitoring.'}
             </div>
           </div>
 
@@ -1376,7 +1586,7 @@ export function ExternalAuditView({
         {(orgEditing || !hasResults) && (
           <div className="no-print bg-white border border-[#e5e7eb] rounded-xl p-5 mb-4 space-y-3">
             <label className="block text-[13px] font-semibold text-[#0f172a]" htmlFor="org-urls">
-              Enter up to 10 website URLs (one per line)
+              Enter up to 3 website URLs on the free scan (one per line)
             </label>
             <textarea
               id="org-urls"
