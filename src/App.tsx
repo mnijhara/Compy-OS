@@ -104,14 +104,12 @@ const TOOL_MENU_ITEMS: {
   desc: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
+  { id: 'external', externalMode: 'website', label: 'Website scan', desc: 'Grade, headers, TLS & email DNS', icon: ShieldCheck },
+  { id: 'external', externalMode: 'org', label: 'Organisation scan', desc: 'Every site in your group, worst first', icon: Scale },
   { id: 'workspace', label: 'Code audit', desc: '80 local rules + SBOM check', icon: Shield },
   { id: 'rollout', label: 'Before you release', desc: 'Compare the old and new release (rollout gate)', icon: GitCompare },
   { id: 'external', externalMode: 'github', label: 'GitHub & CI audit', desc: 'Actions YAML & branch protection', icon: GitBranch },
-  { id: 'selfcheck', label: 'Guided self-check', desc: 'Headers & OWASP checklist, step by step', icon: ShieldCheck },
-  { id: 'policy', label: 'Policy & rules', desc: 'Thresholds & risk acceptance', icon: SlidersHorizontal },
   { id: 'history', label: 'Audit history', desc: 'Local dated runs & evidence', icon: History },
-  { id: 'privacy', label: 'Offline & privacy', desc: 'Air-gapped scripts, backups & zero-upload proof', icon: Lock },
-  { id: 'trust', label: 'Trust, India & pricing', desc: 'DPDP Rule 6, CERT-In, INR', icon: Scale },
 ];
 
 function computeBaselineVerdict(report: AuditReport, policy: AuditPolicy): GateVerdict {
@@ -128,20 +126,51 @@ function computeBaselineVerdict(report: AuditReport, policy: AuditPolicy): GateV
   return 'pass';
 }
 
+
+// Hash routing: every screen has its own bookmarkable URL (#/pricing, #/trust, ...).
+// Share links use #report= and are handled separately.
+const ROUTES: Record<string, { tab: NavSection; mode?: ExternalAuditMode }> = {
+  '/scan': { tab: 'external', mode: 'website' },
+  '/org': { tab: 'external', mode: 'org' },
+  '/code': { tab: 'workspace' },
+  '/release': { tab: 'rollout' },
+  '/github-ci': { tab: 'external', mode: 'github' },
+  '/self-check': { tab: 'selfcheck' },
+  '/policy': { tab: 'policy' },
+  '/history': { tab: 'history' },
+  '/privacy': { tab: 'privacy' },
+  '/pricing': { tab: 'pricing' },
+  '/trust': { tab: 'trust' },
+  '/signin': { tab: 'account' },
+  '/terms': { tab: 'terms' },
+  '/refunds': { tab: 'refunds' },
+  '/privacy-policy': { tab: 'privacyPolicy' },
+};
+function routeFor(tab: NavSection, mode?: ExternalAuditMode): string {
+  const hit = Object.entries(ROUTES).find(([, v]) => v.tab === tab && (v.mode ?? undefined) === (mode ?? undefined));
+  return hit ? `#${hit[0]}` : '#/';
+}
+function parseRoute(hash: string) {
+  if (!hash.startsWith('#/')) return null;
+  return ROUTES[hash.slice(1)] ?? null;
+}
+
 export default function App() {
   const [viewMode, setViewMode] = useState<'landing' | 'console'>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1' || params.get('account_token')) return 'console';
+      if (params.get('autostart') === '1' || params.get('account_token') || parseRoute(window.location.hash)) return 'console';
     }
     return 'landing';
   });
-  const [activeNav, setActiveNav] = useState<NavSection>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('account_token')
-      ? 'account'
-      : 'workspace'
+  const [activeNav, setActiveNav] = useState<NavSection>(() => {
+    if (typeof window === 'undefined') return 'workspace';
+    if (new URLSearchParams(window.location.search).get('account_token')) return 'account';
+    return parseRoute(window.location.hash)?.tab ?? 'workspace';
+  });
+  const [externalMode, setExternalMode] = useState<ExternalAuditMode>(() =>
+    typeof window !== 'undefined' ? (parseRoute(window.location.hash)?.mode ?? 'website') : 'website'
   );
-  const [externalMode, setExternalMode] = useState<ExternalAuditMode>('website');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -242,13 +271,31 @@ export default function App() {
 
   function navigateTo(tab: NavSection, modeOverride?: ExternalAuditMode) {
     if (modeOverride) setExternalMode(modeOverride);
+    const target = routeFor(tab, modeOverride ?? (tab === 'external' ? externalMode : undefined));
+    if (window.location.hash !== target) window.history.pushState(null, '', target);
     setActiveNav(tab);
     setViewMode('console');
     setToolsOpen(false);
     setMobileMenuOpen(false);
   }
 
+  useEffect(() => {
+    const onHash = () => {
+      const r = parseRoute(window.location.hash);
+      if (r) {
+        if (r.mode) setExternalMode(r.mode);
+        setActiveNav(r.tab);
+        setViewMode('console');
+      } else if (window.location.hash === '#/' || window.location.hash === '') {
+        setViewMode('landing');
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   function handleGoHome() {
+    if (window.location.hash.startsWith('#/')) window.history.pushState(null, '', '#/');
     setViewMode('landing');
     setToolsOpen(false);
     setMobileMenuOpen(false);
@@ -794,7 +841,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.28.0 · Checks updated 4 Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.29.0 · Checks updated Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}

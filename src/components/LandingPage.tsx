@@ -57,7 +57,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         </form>
 
         <ul className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13.5px] font-medium text-[#334155]">
-          {['Read-only public checks','Nothing stored','Free, no signup'].map((t)=>(
+          {['Read-only public checks','Free scan stays in your browser','Free, no signup'].map((t)=>(
             <li key={t} className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803d]" aria-hidden="true" />{t}</li>
           ))}
         </ul>
@@ -117,22 +117,22 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
           <p className="text-[11.5px] font-bold uppercase tracking-[0.08em] text-[#1d4ed8]">Workflow</p>
           <h2 className="mt-1.5 text-[26px] font-bold tracking-tight text-[#0f172a]">How it works</h2>
           <ol className="mt-8 space-y-7">
-            {[['Audit locally','Pick a project folder. 80 rules run in your browser across code, cloud, containers, mobile and dependencies — nothing is uploaded.'],['Fix & gate the release','Every finding shows evidence, impact and the exact fix. Diff the next release for a pass / warn / block verdict before it ships.'],['Prove it','Export a dated evidence pack mapped to DPDP Rule 6, CERT-In, RBI and SEBI — for your board, auditor or client.']].map(([title,body],i)=>(
+            {[['Enter your domain','Type your website and tick that you own it or are authorised to check it. We read only public headers, the TLS certificate and email DNS — no login, no signup.'],['Get a grade and a plain verdict','In seconds you get a grade from A to F and one clear line on what matters most — for example, whether anyone can send email pretending to be your domain.'],['Fix the exact records','Each finding shows the exact DNS or header record to add, ready to copy and hand to whoever runs your website or email. Then rescan to confirm the fix, or turn on monitoring so we alert you before a certificate expires or a record changes.']].map(([title,body],i)=>(
               <li key={title} className="flex gap-4">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-b from-[#1e293b] to-[#0f172a] text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(15,23,42,0.25)]">{i+1}</span>
                 <span className="min-w-0 pt-1"><span className="block text-[16px] font-bold tracking-tight text-[#0f172a]">{title}</span><span className="mt-1 block max-w-[560px] text-[14.5px] leading-relaxed text-[#64748b]">{body}</span></span>
               </li>))}
           </ol>
-          <p className="mt-8 flex max-w-[560px] items-start gap-2.5 rounded-xl bg-[#f8fafc] px-4 py-3.5 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Scoring is versioned and explained on every report, including what the scan could not check — so a grade is never just a number you have to take on faith.</p>
+          <p className="mt-8 flex max-w-[560px] items-start gap-2.5 rounded-xl bg-[#f8fafc] px-4 py-3.5 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Scoring is versioned and explained on every report, including what the scan could not check. Need more depth? The local code audit runs 80 rules on your own machine — nothing is uploaded.</p>
         </div>
         <aside className="relative h-fit overflow-hidden rounded-3xl bg-[#0f172a] p-7 text-white shadow-[0_24px_50px_rgba(15,23,42,0.28)] sm:p-8">
           <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#1d4ed8]/35 blur-3xl" />
           <div className="relative">
             <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/10 ring-1 ring-white/15"><BellRing className="h-5 w-5 text-[#93c5fd]" aria-hidden="true" /></span>
             <h2 className="mt-4 text-[21px] font-bold leading-snug tracking-tight">An audit today is not protection tomorrow.</h2>
-            <p className="mt-2.5 text-[14.5px] leading-relaxed text-slate-300">New code, new dependencies and expiring certificates change your risk every week. Subscriptions keep rulepacks current, track audit history and watch your external surface between audits.</p>
-            <button type="button" onClick={()=>onLaunchConsole('external','website')} className="mt-6 inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-white px-4 text-[14.5px] font-bold text-[#0f172a] shadow-[0_10px_24px_rgba(0,0,0,0.25)] transition hover:bg-[#eff4ff] focus:outline-none focus-visible:ring-4 focus-visible:ring-white/45 active:translate-y-px">Audit free, then subscribe<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
-            <p className="mt-3.5 text-center text-[12.5px] text-slate-400">Start with a free local audit. No signup, nothing uploaded.</p>
+            <p className="mt-2.5 text-[14.5px] leading-relaxed text-slate-300">Certificates expire, DNS records get changed, headers get dropped in a redesign. Monitoring watches your sites and alerts you before a small change becomes an outage or a spoofing hole.</p>
+            <button type="button" onClick={()=>onLaunchConsole('external','website')} className="mt-6 inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-white px-4 text-[14.5px] font-bold text-[#0f172a] shadow-[0_10px_24px_rgba(0,0,0,0.25)] transition hover:bg-[#eff4ff] focus:outline-none focus-visible:ring-4 focus-visible:ring-white/45 active:translate-y-px">Scan free, then subscribe<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+            <p className="mt-3.5 text-center text-[12.5px] text-slate-400">Start with a free website scan. No signup; results stay in your browser.</p>
           </div>
         </aside>
       </section>

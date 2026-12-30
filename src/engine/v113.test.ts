@@ -121,8 +121,13 @@ test('git history secret scanner script passes node --check and enterprise ticke
     impact: 'Spoofing risk',
     remediation: 'Add _dmarc TXT record',
   };
-  const ghUrl = buildGitHubIssueUrl('mnijhara/Compy-OS', sampleFinding, 'example.edu.in');
-  assert.ok(ghUrl.startsWith('https://github.com/mnijhara/Compy-OS/issues/new?'));
+  const ghUrl = buildGitHubIssueUrl('acme/customer-repo', sampleFinding, 'example.edu.in');
+  assert.ok(ghUrl?.startsWith('https://github.com/acme/customer-repo/issues/new?'));
+  // No explicit customer repo -> no link at all. Never default to a
+  // public repo where a customer would post their own weakness.
+  assert.equal(buildGitHubIssueUrl('', sampleFinding, 'example.edu.in'), null);
+  assert.equal(buildGitHubIssueUrl('owner/repo', sampleFinding, 'example.edu.in'), null);
+  assert.equal(buildGitHubIssueUrl('not a repo', sampleFinding, 'example.edu.in'), null);
   const jira = buildJiraTicketText(sampleFinding, 'example.edu.in');
   assert.ok(jira.includes('h3. HIGH'));
   assert.ok(jira.includes('DPDP Rules'));

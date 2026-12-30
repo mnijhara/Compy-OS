@@ -1,7 +1,7 @@
 # Scoring methodology
 
 Comply OS grades are **versioned**. Every report names the scoring version
-that produced it (website scoring `web-2026.12.3`, rulepack `2026.12.4` at
+that produced it (website scoring `web-2026.12.4`, rulepack `2026.12.6` at
 the time of writing), so a grade can be reproduced and compared over time.
 When weights change, the version changes — old reports are never silently
 re-scored.

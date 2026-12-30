@@ -114,11 +114,17 @@ Please reply with:
 Thank you.`;
 }
 
+/**
+ * Build a pre-filled GitHub issue URL ONLY for a repo the customer
+ * explicitly chose. Returns null otherwise — never fall back to a
+ * default/public repo, or a customer could post their own domain and
+ * weakness in public by clicking a finding link.
+ */
 export function buildGitHubIssueUrl(
   repoSlug: string,
   finding: ExternalFinding,
   targetLabel: string
-): string {
+): string | null {
   const cleanRepo = repoSlug.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
   const codeTag = finding.code ? `[${finding.code}] ` : '';
   const fw = mapRuleCodeToFrameworks(finding.code);
@@ -138,9 +144,10 @@ export function buildGitHubIssueUrl(
     `**Fix:** ${finding.remediation}`,
     ...(finding.fixCommand ? ['', '```', redactSecrets(finding.fixCommand), '```'] : []),
   ].join('\n');
-  const base = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo)
-    ? `https://github.com/${cleanRepo}/issues/new`
-    : 'https://github.com/mnijhara/Compy-OS/issues/new';
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo) || cleanRepo === 'owner/repo') {
+    return null;
+  }
+  const base = `https://github.com/${cleanRepo}/issues/new`;
   return `${base}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
 

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { BUILTIN_RULES, RULE_PACK_VERSION } from '../engine/rules';
 import { submitDetailedAuditSubscription } from '../engine/liveAudit';
+import { PLANS, formatInr, planPriceInr } from '../data/plans';
 
 const FRAMEWORK_ROWS = [
   { family: 'SEC-* / LANG-*', desc: 'Hardcoded secrets, injection, Java/.NET/PHP/Python RCE, weak crypto', dpdp: 'Rule 6(1)(a–c)', certIn: 'Secure coding & hygiene', rbi: 'App security & secrets', sebi: 'PR.DS / Secure SDLC' },
@@ -43,7 +44,7 @@ export function TrustView() {
     });
     setSending(false);
     if (res.ok) {
-      setSentMsg(`Inquiry logged (ref: ${res.id}). We will reach out regarding ${contactNote || 'Comply OS Enterprise / Pilot'}.`);
+      setSentMsg(`Inquiry logged (ref: ${res.id}). We will reach out regarding ${contactNote || 'Comply OS Enterprise'}.`);
       setContactEmail('');
       setContactNote('');
     } else if (res.unavailable) {
@@ -64,7 +65,7 @@ export function TrustView() {
           Who is behind Comply OS, how zero-upload is verified, and Indian enterprise readiness
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed">
-          Security buyers should be able to verify every claim directly. Below is our transparent architecture proof, free-scan data terms, Indian compliance mapping (DPDP Rules Rule 6, CERT-In, RBI, SEBI), indicative INR pilot pricing, and self-hosted enterprise options.
+          Security buyers should be able to verify every claim directly. Below is our transparent architecture proof, free-scan data terms, Indian compliance mapping (DPDP Rules Rule 6, CERT-In, RBI, SEBI), current INR pricing, and self-hosted enterprise options.
         </p>
       </section>
 
@@ -129,7 +130,7 @@ export function TrustView() {
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 text-sm font-semibold text-slate-900">
-            Free Website Scan Terms &amp; Data Retention
+            Data Terms &amp; Retention
           </div>
           <table className="w-full text-xs text-left border-collapse">
             <thead className="bg-slate-50/50 text-slate-500 border-b border-slate-100">
@@ -159,6 +160,26 @@ export function TrustView() {
                 <td className="py-2 px-4">Optional Detailed Audit email</td>
                 <td className="py-2 px-4">Only if you subscribe</td>
                 <td className="py-2 px-4">Until deletion request</td>
+              </tr>
+              <tr>
+                <td className="py-2 px-4">Free scan result</td>
+                <td className="py-2 px-4 font-medium text-[#047857]">No — stays in your browser</td>
+                <td className="py-2 px-4">Nothing stored server-side</td>
+              </tr>
+              <tr>
+                <td className="py-2 px-4">Account (email, magic-link token hash, session)</td>
+                <td className="py-2 px-4">Yes, if you sign in</td>
+                <td className="py-2 px-4">Token 30 min; session 30 days; account until deletion request</td>
+              </tr>
+              <tr>
+                <td className="py-2 px-4">Monitored domains (domain, scan snapshots, alert email)</td>
+                <td className="py-2 px-4">Yes, on a paid plan</td>
+                <td className="py-2 px-4">While monitoring is active; removed on request</td>
+              </tr>
+              <tr>
+                <td className="py-2 px-4">Subscription (plan, status, Razorpay customer/subscription IDs)</td>
+                <td className="py-2 px-4">Yes, on a paid plan — no card data</td>
+                <td className="py-2 px-4">For billing records; card details stay with Razorpay</td>
               </tr>
             </tbody>
           </table>
@@ -230,50 +251,36 @@ export function TrustView() {
         </div>
       </section>
 
-      {/* 5. Indicative INR Pilot Pricing & Support Targets */}
+      {/* 5. Current pricing — single source: src/data/plans.ts */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-base font-semibold text-slate-900">
-            Subscription Pricing (₹ INR) &amp; Target Support SLAs
-          </h2>
-          <span className="text-[11px] text-slate-500">
-            See the Pricing page to subscribe. Prices exclude GST; annual plans get two months free.
-          </span>
+          <h2 className="text-base font-semibold text-slate-900">Pricing (₹ INR, + GST)</h2>
+          <span className="text-[11px] text-slate-500">Same prices as the Pricing page. Annual = two months free.</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Quick Scan</div>
-            <div className="text-2xl font-bold text-slate-900">Free <span className="text-xs font-normal text-slate-500">/ single-site check</span></div>
-            <ul className="space-y-1.5 text-xs text-slate-700">
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Quick public website header &amp; TLS check</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Email DNS snapshot (SPF, DMARC, CAA)</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />Top priority fixes to get started</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#047857] shrink-0 mt-0.5" />No signup required</li>
-            </ul>
-          </div>
-
-          <div className="bg-[#EEF4FF]/60 border-2 border-[#BFDBFE] rounded-xl p-5 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-[#1D4ED8]">Watch &amp; Growth</div>
-            <div className="text-2xl font-bold text-slate-900">₹999 <span className="text-xs font-normal text-slate-600">/ mo Watch · ₹2,999 Growth</span></div>
-            <ul className="space-y-1.5 text-xs text-slate-700">
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Org Scan (up to 10 sites) &amp; scheduled monitoring</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Local code, SBOM &amp; GitHub / CI audits</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Shared team history, Vendor Mode &amp; DPDP reports</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />Target SLA: 1 business day (email)</li>
-            </ul>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Enterprise / Air-Gapped</div>
-            <div className="text-2xl font-bold text-slate-900">Custom <span className="text-xs font-normal text-slate-500">(annual INR)</span></div>
-            <ul className="space-y-1.5 text-xs text-slate-700">
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0 mt-0.5" />On-prem Docker deploy + offline rulepack</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0 mt-0.5" />SAML 2.0 / OIDC SSO &amp; RBAC roles</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0 mt-0.5" />API/Webhook export for GRC tools</li>
-              <li className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0 mt-0.5" />Target SLA: 4-hour critical response</li>
-            </ul>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          {PLANS.map((plan) => {
+            const monthly = planPriceInr(plan, 'monthly');
+            const annual = planPriceInr(plan, 'annual');
+            return (
+              <div key={plan.id} className={plan.highlighted ? 'bg-[#EEF4FF]/60 border-2 border-[#BFDBFE] rounded-xl p-5 space-y-2.5' : 'bg-white border border-slate-200 rounded-xl p-5 space-y-2.5'}>
+                <div className="text-xs font-semibold uppercase tracking-wide text-[#1D4ED8]">{plan.name}</div>
+                <div className="text-2xl font-bold text-slate-900">
+                  {monthly === null ? 'Custom' : monthly === 0 ? 'Free' : `${formatInr(monthly)}`}
+                  <span className="text-xs font-normal text-slate-500">
+                    {monthly === null ? ' (annual INR)' : monthly === 0 ? ' / one website' : ` / mo + GST · ${formatInr(annual ?? 0)}/yr + GST`}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">{plan.tagline} · {plan.domains}</p>
+                <ul className="space-y-1.5 text-xs text-slate-700">
+                  {plan.features.slice(0, 4).map((f) => (
+                    <li key={f} className="flex items-start gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0 mt-0.5" />{f}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
         </div>
+        <p className="text-[11px] text-slate-500">Support targets: Growth/Business email within 1 business day; Enterprise 4-hour critical response. See the Pricing page to subscribe.</p>
       </section>
 
       {/* 6. Self-Hosted / SSO & Contact */}
@@ -296,7 +303,7 @@ export function TrustView() {
 
         <form onSubmit={(e) => void handleContactSubmit(e)} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
           <div className="text-sm font-semibold text-slate-900">
-            Become a Design Partner / Request Pilot Quote
+            Become a Design Partner / Request Enterprise Quote
           </div>
           <div className="space-y-2">
             <input
@@ -311,7 +318,7 @@ export function TrustView() {
               type="text"
               value={contactNote}
               onChange={(e) => setContactNote(e.target.value)}
-              placeholder="e.g. Education group (6 sites), DPDP Rule 6 mapping, on-prem pilot"
+              placeholder="e.g. Education group (6 sites), DPDP Rule 6 mapping, on-prem deployment"
               className="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
             />
           </div>

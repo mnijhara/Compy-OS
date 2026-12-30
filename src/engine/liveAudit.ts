@@ -9,7 +9,7 @@ import type { FindingSeverity, LocalFile } from './types';
 
 export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
 
-export const WEB_SCORING_VERSION = 'web-2026.12.3';
+export const WEB_SCORING_VERSION = 'web-2026.12.4';
 
 export interface EmailDnsInfo {
   domain: string;
@@ -200,6 +200,17 @@ export function scoreToGrade(score: number): SecurityGrade {
   return 'F';
 }
 
+/**
+ * Overall website score: weighted average of the two sub-scores shown on
+ * the report, so the headline number always adds up from its parts.
+ * Website & TLS counts 60%, email DNS 40%. Without DNS data the overall
+ * score is simply the website score.
+ */
+export function combineWebsiteScores(webOnlyScore: number, dnsScore: number | null): number {
+  if (dnsScore === null) return Math.round(webOnlyScore);
+  return Math.round(webOnlyScore * 0.6 + dnsScore * 0.4);
+}
+
 export interface GradeProjection {
   fixes: number;
   projectedScore: number;
@@ -212,6 +223,14 @@ export interface GradeProjection {
  * that produced the current score. This is real scoring maths, not a
  * guess: score = 100 - sum(deductions), so removing a finding adds its
  * deduction back, capped at 100.
+ *
+ * Approximation since v1.29: the overall website score is a 60/40
+ * weighted average of the website and email sub-scores, so a fix moves
+ * the overall score by roughly 60% (website finding) or 40% (DNS
+ * finding) of its deduction, not the full deduction added back here.
+ * The projection therefore remains directionally right but can
+ * overstate the gain by a few points; treat the projected grade as
+ * approximate until it is recomputed from the sub-scores.
  */
 export function projectGradeAfterTopFixes(
   findings: { severity: FindingSeverity }[],
@@ -724,7 +743,7 @@ export function auditWebsiteSnapshot(input: {
   const findings: ExternalFinding[] = headerResult.findings.map(mapHeaderFinding);
   for (const cf of effectiveCookieFindings) {
     findings.push({ id: `cookie-${cf.name}`, code: 'WEB-COOKIE-001', source: 'headers', severity: 'medium',
-      title: `Cookie "${cf.name}" missing ${cf.missing.join(', ')}`,
+      title: `Cookie "${cf.name}" missing security flags`,
       observed: `Set-Cookie ${cf.name} lacks ${cf.missing.join(', ')}`,
       impact: 'Session cookies without Secure/HttpOnly/SameSite are easier to steal or abuse cross-site.',
       remediation: 'Set Secure; HttpOnly; SameSite=Lax (or Strict) on session cookies.' });
@@ -732,7 +751,7 @@ export function auditWebsiteSnapshot(input: {
   for (const cf of effectiveCspFindings) {
     if (cf.issue === 'missing-csp') continue; // already covered by header checks
     findings.push({ id: `csp-${cf.issue}-${cf.directive ?? 'policy'}`, code: 'WEB-CSP-001', source: 'headers', severity: cf.issue.startsWith('unsafe') || cf.issue === 'wildcard-source' ? 'high' : 'low',
-      title: `Content-Security-Policy: ${cf.issue}${cf.directive ? ` (${cf.directive})` : ''}`,
+      title: `Weak Content-Security-Policy${cf.directive ? ` (${cf.directive})` : ''}`,
       observed: cf.detail,
       impact: 'Weak CSP lets injected scripts run and data leave to arbitrary origins.',
       remediation: 'Remove unsafe-inline/unsafe-eval and wildcards; set default-src, object-src, base-uri and frame-ancestors.' });
@@ -746,7 +765,7 @@ export function auditWebsiteSnapshot(input: {
       code: 'WEB-HTTPS-001',
       source: 'redirects',
       severity: 'critical',
-      title: 'Target URL uses plaintext HTTP instead of HTTPS',
+      title: 'Site uses HTTP, not HTTPS',
       observed: url,
       impact: 'Traffic is unencrypted in transit and vulnerable to interception and injection.',
       remediation: 'Enable TLS with a valid certificate and permanently redirect all HTTP requests to HTTPS.',
@@ -776,7 +795,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'WEB-REDIR-002',
         source: 'redirects',
         severity: 'low',
-        title: 'Endpoint returned HTTP 403 (bot protection / WAF or access restriction)',
+        title: 'Site returned HTTP 403',
         observed: finalStatus,
         impact: 'Strict edge challenges can block automated health monitors, webhook callers, or security auditors.',
         remediation: 'Confirm the 403 is intentional (e.g. WAF policy). For public status/docs endpoints, consider allowlisting synthetic monitors.',
@@ -794,7 +813,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'WEB-TLS-001',
         source: 'tls',
         severity: 'high',
-        title: `Deprecated TLS protocol negotiated (${effectiveTlsProtocol})`,
+        title: 'Deprecated TLS version in use',
         observed: effectiveTlsProtocol,
         impact: 'TLS 1.0/1.1 suffer from known cryptographic weaknesses and fail PCI DSS / SOC 2 baselines.',
         remediation: 'Disable TLS 1.0 and 1.1 on your reverse proxy/CDN and enforce TLS 1.2+ (prefer TLS 1.3).',
@@ -857,7 +876,7 @@ export function auditWebsiteSnapshot(input: {
             code: 'WEB-SECTXT-001',
             source: 'discovery',
             severity: 'low',
-            title: 'security.txt Expires timestamp is in the past',
+            title: 'security.txt has expired',
             observed: expMatch[1].trim(),
             impact: 'Security researchers may treat your vulnerability disclosure policy as stale.',
             remediation: 'Update the Expires field in /.well-known/security.txt to a date 6–12 months ahead.',
@@ -870,7 +889,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'WEB-SECTXT-002',
         source: 'discovery',
         severity: 'low',
-        title: 'security.txt missing required Contact: directive',
+        title: 'security.txt missing Contact',
         observed: effectiveSecurityTxt.slice(0, 120),
         impact: 'Researchers have no clear channel to responsibly report discovered issues.',
         remediation: 'Add a Contact: mailto:security@yourcompany.com line and an Expires: RFC 3339 date.',
@@ -883,7 +902,7 @@ export function auditWebsiteSnapshot(input: {
       code: 'WEB-SECTXT-003',
       source: 'discovery',
       severity: 'low',
-      title: 'No /.well-known/security.txt provided',
+      title: 'No security.txt file',
       observed: 'Not included in snapshot',
       impact: 'Without a security.txt file, ethical researchers cannot easily reach your security team.',
       remediation: 'Publish /.well-known/security.txt with Contact and Expires fields per RFC 9116.',
@@ -905,7 +924,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'WEB-ROBOTS-001',
         source: 'discovery',
         severity: 'low',
-        title: 'robots.txt lists sensitive internal paths',
+        title: 'robots.txt lists sensitive paths',
         observed: sensitive.slice(0, 5).join(', '),
         impact: 'Automated reconnaissance reads robots.txt directly to enumerate hidden admin/debug endpoints.',
         remediation: 'Protect sensitive endpoints with authentication/IP allowlists rather than advertising them in Disallow entries.',
@@ -925,10 +944,8 @@ export function auditWebsiteSnapshot(input: {
         id: 'dns-spf-missing',
         code: 'DNS-SPF-001',
         source: 'dns',
-        severity: noMail ? 'medium' : 'high',
-        title: noMail
-          ? `No mail server (MX) & missing "sends no mail" SPF record (${dnsDomain})`
-          : `Missing SPF email authentication record (${dnsDomain})`,
+        severity: 'high',
+        title: 'No SPF record',
         observed: noMail
           ? `No MX record and no v=spf1 TXT record found on ${dnsDomain}`
           : `No v=spf1 TXT record found on ${dnsDomain}`,
@@ -948,7 +965,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'DNS-SPF-002',
         source: 'dns',
         severity: 'high',
-        title: `Multiple SPF TXT records found (${dnsDomain}) — invalid PermError`,
+        title: 'Multiple SPF records',
         observed: `${effectiveDns.spf.length} records: ${effectiveDns.spf.join(' | ')}`,
         impact: 'RFC 7208 treats multiple SPF records as a permanent error (PermError). Mail servers cannot evaluate either record and may reject or spam-folder legitimate email.',
         remediation: `Merge all authorized mechanisms into ONE single v=spf1 TXT record on ${dnsDomain} and delete the duplicate record(s).`,
@@ -961,7 +978,7 @@ export function auditWebsiteSnapshot(input: {
           code: 'DNS-SPF-002',
           source: 'dns',
           severity: 'high',
-          title: `Overly permissive SPF record (+all) on ${dnsDomain}`,
+          title: 'Overly permissive SPF record (+all)',
           observed: spfVal,
           impact: '+all explicitly authorizes every IP on the internet to send email as your domain.',
           remediation: 'Replace +all with -all (hard fail) or ~all (soft fail) after listing authorized senders.',
@@ -972,8 +989,8 @@ export function auditWebsiteSnapshot(input: {
           id: 'dns-spf-neutral',
           code: 'DNS-SPF-002',
           source: 'dns',
-          severity: 'low',
-          title: `SPF uses neutral qualifier (?all) on ${dnsDomain}`,
+          severity: 'medium',
+          title: 'SPF record uses neutral ?all',
           observed: spfVal,
           impact: 'Neutral SPF provides weak protection against domain spoofing.',
           remediation: 'Tighten ?all to ~all or -all once all legitimate sending services are listed.',
@@ -986,7 +1003,7 @@ export function auditWebsiteSnapshot(input: {
             code: 'DNS-SPF-003',
             source: 'dns',
             severity: 'high',
-            title: `SPF exceeds RFC 7208 10-DNS-lookup limit (${spfLookups} lookups) on ${dnsDomain}`,
+            title: 'SPF record exceeds 10 DNS lookups',
             observed: spfVal,
             impact: 'Mail servers return a PermError when an SPF record requires more than 10 DNS lookups (and included providers add even more).',
             remediation: 'Remove unused include: entries or flatten static sender IPs into ip4:/ip6: mechanisms so total lookups stay at or below 10.',
@@ -1004,7 +1021,7 @@ export function auditWebsiteSnapshot(input: {
             code: 'DNS-SPF-004',
             source: 'dns',
             severity: 'low',
-            title: `SPF uses deprecated ptr mechanism on ${dnsDomain}`,
+            title: 'SPF record uses deprecated ptr',
             observed: spfVal,
             impact: 'RFC 7208 strongly discourages ptr because it is slow, unreliable, and can cause DNS lookup timeouts.',
             remediation: 'Replace ptr with explicit ip4:/ip6: or include: directives for your mail servers.',
@@ -1019,10 +1036,8 @@ export function auditWebsiteSnapshot(input: {
         id: 'dns-dmarc-missing',
         code: 'DNS-DMARC-001',
         source: 'dns',
-        severity: noMail ? 'medium' : 'high',
-        title: noMail
-          ? `No mail server (MX) & missing DMARC reject record (_dmarc.${dnsDomain})`
-          : `Missing DMARC record (_dmarc.${dnsDomain})`,
+        severity: 'high',
+        title: 'No DMARC record',
         observed: noMail
           ? `No MX record and no v=DMARC1 TXT record at _dmarc.${dnsDomain}`
           : `No v=DMARC1 TXT record found at _dmarc.${dnsDomain}`,
@@ -1042,7 +1057,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'DNS-DMARC-002',
         source: 'dns',
         severity: 'high',
-        title: `Multiple DMARC records found (_dmarc.${dnsDomain}) — invalid`,
+        title: 'Multiple DMARC records',
         observed: `${effectiveDns.dmarc.length} records: ${effectiveDns.dmarc.join(' | ')}`,
         impact: 'RFC 7489 permits only one DMARC record per domain; multiple records cause receivers to ignore DMARC policy entirely.',
         remediation: `Delete the duplicate TXT record(s) at _dmarc.${dnsDomain} so only one v=DMARC1 record remains.`,
@@ -1061,7 +1076,7 @@ export function auditWebsiteSnapshot(input: {
           code: 'DNS-DMARC-002',
           source: 'dns',
           severity: 'medium',
-          title: `DMARC is in monitor-only mode (p=none) on ${dnsDomain}`,
+          title: 'DMARC in monitor-only mode (p=none)',
           observed: dmarcVal,
           impact: 'p=none reports spoofing attempts but does not block or quarantine forged messages.',
           remediation: hasRua
@@ -1074,8 +1089,8 @@ export function auditWebsiteSnapshot(input: {
           id: 'dns-dmarc-pct-zero',
           code: 'DNS-DMARC-003',
           source: 'dns',
-          severity: 'medium',
-          title: `DMARC policy (${policy}) is disabled via pct=0 on ${dnsDomain}`,
+          severity: 'high',
+          title: 'DMARC policy disabled (pct=0)',
           observed: dmarcVal,
           impact: 'Setting pct=0 tells mail receivers to apply your reject/quarantine policy to 0% of failing emails — effectively monitor-only.',
           remediation: 'Gradually increase pct= (e.g., 10 → 50 → 100) once legitimate senders pass SPF/DKIM.',
@@ -1087,7 +1102,7 @@ export function auditWebsiteSnapshot(input: {
           code: 'DNS-DMARC-003',
           source: 'dns',
           severity: 'medium',
-          title: `DMARC policy (${policy}) only covers ${pct}% of mail (pct=${pct}) on ${dnsDomain}`,
+          title: `DMARC covers only ${pct}% of mail`,
           observed: dmarcVal,
           impact: `${100 - pct}% of failing spoofed messages are still not quarantined or rejected.`,
           remediation: 'Once reports confirm no legitimate mail is failing, increase pct= to 100 for full enforcement.',
@@ -1107,7 +1122,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'DNS-DKIM-001',
         source: 'dns',
         severity: 'low',
-        title: `No DKIM found for the selectors we tested on ${dnsDomain}`,
+        title: 'No DKIM record found',
         observed: 'Checked default, google, selector1, selector2, k1, s1, s2, zoho',
         impact: 'If DKIM is not enabled, outbound mail cannot be cryptographically verified against tampering. (Custom selectors are not auto-discovered.)',
         remediation: 'Confirm DKIM signing is enabled in your email provider (Google Workspace, Microsoft 365, Zoho, etc.). Ignore if you already use a custom selector.',
@@ -1123,7 +1138,7 @@ export function auditWebsiteSnapshot(input: {
         code: 'DNS-CAA-001',
         source: 'dns',
         severity: 'low',
-        title: `No CAA record restricts TLS certificate issuance (${dnsDomain})`,
+        title: 'No CAA record',
         observed: `No CAA record on ${dnsDomain}`,
         impact: 'Any public Certificate Authority can issue certificates for your domain if validation is ever hijacked.',
         remediation: 'Publish a DNS CAA record listing only your approved CA (e.g., letsencrypt.org or pki.goog).',
@@ -1139,7 +1154,7 @@ export function auditWebsiteSnapshot(input: {
       code: 'WEB-TLS-005',
       source: 'tls',
       severity: 'critical',
-      title: 'TLS certificate failed trust or hostname verification',
+      title: 'TLS certificate is not trusted',
       observed: effectiveTlsCertError || 'Self-signed, untrusted chain, expired, or hostname mismatch',
       impact: 'Visitors see full-page browser security warnings, API clients fail, and connections are vulnerable to interception.',
       remediation: 'Install a valid certificate issued by a trusted CA matching the exact domain/SAN and include the full intermediate chain.',
@@ -1159,7 +1174,7 @@ export function auditWebsiteSnapshot(input: {
       code: 'WEB-HTTPS-002',
       source: 'redirects',
       severity: 'high',
-      title: 'Plaintext http:// serves HTTP 200 without redirecting to HTTPS',
+      title: 'HTTP does not redirect to HTTPS',
       observed: `http://${hostname}/ returned HTTP 200 instead of 301/302 to https://`,
       impact: 'First-time visitors typing the domain without https:// browse unencrypted until HSTS is cached.',
       remediation: 'Configure a permanent 301 redirect from port 80 (HTTP) to HTTPS for all routes.',
@@ -1177,7 +1192,7 @@ export function auditWebsiteSnapshot(input: {
       code: 'WEB-EXP-001',
       source: 'discovery',
       severity: isCriticalPath && hit.status === 200 ? 'critical' : hit.status === 200 ? 'high' : 'low',
-      title: `Sensitive path reachable: ${hit.path} (HTTP ${hit.status})`,
+      title: `Sensitive path is public: ${hit.path}`,
       observed: `${url}${hit.path} returned HTTP ${hit.status}`,
       impact: isCriticalPath
         ? 'Exposed .env or .git metadata can leak database passwords, API keys, and full source code.'
@@ -1197,7 +1212,7 @@ export function auditWebsiteSnapshot(input: {
       code: 'WEB-SRV-001',
       source: 'headers',
       severity: 'high',
-      title: `Outdated server software is publicly visible (${serverVersionMatch[1]})`,
+      title: 'Outdated server software exposed',
       observed: serverVersionMatch[1],
       impact: 'End-of-life web server or PHP branches no longer receive security patches and are targeted by automated exploits.',
       remediation: 'Upgrade to a currently supported LTS release (e.g., nginx 1.26+, Apache 2.4.x, PHP 8.2/8.3+) and hide version banners.',
@@ -1219,7 +1234,9 @@ export function auditWebsiteSnapshot(input: {
       )
     : null;
 
-  const { bySeverity, score, grade } = summarizeFindings(findings);
+  const { bySeverity } = summarizeFindings(findings);
+  const score = combineWebsiteScores(webOnlyScore, dnsScore);
+  const grade = scoreToGrade(score);
   return {
     targetUrl: url,
     hostname,

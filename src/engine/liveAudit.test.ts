@@ -340,7 +340,7 @@ test('grades Email DNS (SPF, DMARC, DKIM, CAA), exports DPDP Rule 6 mappings, po
 
   const jsonExport = JSON.parse(exportWebsiteAuditJson(missingDns));
   assert.equal(jsonExport.schemaVersion, '1.14.0');
-  assert.equal(jsonExport.scoringVersion, 'web-2026.12.3');
+  assert.equal(jsonExport.scoringVersion, 'web-2026.12.4');
   assert.ok(jsonExport.scope.includes('email DNS'));
   const spfJson = jsonExport.findings.find((f: { code?: string }) => f.code === 'DNS-SPF-001');
   assert.ok(spfJson?.frameworks?.dpdpRule6.includes('Rule 6'));
@@ -413,7 +413,7 @@ test('flags duplicate SPF/DMARC as invalid PermError everywhere, gives sends-no-
   assert.equal(classifySpfStatus(dupSpf.dns).state, 'duplicate');
   assert.equal(classifySpfStatus(dupSpf.dns).label, 'Duplicate (2 records)');
   assert.ok(dupSpf.findings.some((f) => f.id === 'dns-spf-multiple' && f.severity === 'high'));
-  assert.ok(dupSpf.webOnlyScore > dupSpf.score, 'Headers/TLS sub-score must stay isolated from DNS deductions');
+  assert.ok(dupSpf.score >= Math.min(dupSpf.webOnlyScore, dupSpf.dnsScore ?? 100) && dupSpf.score <= Math.max(dupSpf.webOnlyScore, dupSpf.dnsScore ?? 0), 'Overall must be the weighted average of its parts');
 
   const noMail = auditWebsiteSnapshot({
     targetUrl: 'https://mkeses.ac.in',
@@ -430,7 +430,11 @@ test('flags duplicate SPF/DMARC as invalid PermError everywhere, gives sends-no-
   const noMailSpf = noMail.findings.find((f) => f.id === 'dns-spf-missing');
   const noMailDmarc = noMail.findings.find((f) => f.id === 'dns-dmarc-missing');
   assert.ok(noMailSpf?.fixCommand?.includes('v=spf1 -all'));
-  assert.ok(noMailSpf?.title.includes('sends no mail'));
+  assert.equal(noMailSpf?.title, 'No SPF record');
+  assert.ok(noMailSpf?.impact.includes('sends no mail'));
+  assert.equal(noMailSpf?.severity, 'high');
+  assert.equal(noMailDmarc?.title, 'No DMARC record');
+  assert.equal(noMailDmarc?.severity, 'high');
   assert.ok(noMailDmarc?.fixCommand?.includes('p=reject'));
   assert.equal(noMail.findings.find((f) => f.id === 'dns-dkim-not-found'), undefined);
 
@@ -528,3 +532,62 @@ test('v1.14.0 detects SPF >10 lookups, deprecated ptr, DMARC pct=0/partial, inva
   assert.equal(classifyDmarcStatus(ptrAndPctZero.dns).label, 'p=quarantine (pct=0%)');
 });
 
+
+
+test('overall score is the 60/40 weighted average of sub-scores and missing SPF+DMARC cannot grade A', async () => {
+  const { auditWebsiteSnapshot, combineWebsiteScores, scoreToGrade } = await import('./liveAudit');
+
+  // The reported sample: parts 92 and 86 must not show overall 78.
+  assert.equal(combineWebsiteScores(92, 86), 90);
+  assert.equal(combineWebsiteScores(92, null), 92);
+  assert.equal(combineWebsiteScores(100, 76), 90);
+  assert.equal(combineWebsiteScores(0, 0), 0);
+
+  const cleanHeaders = `HTTP/2 200 OK
+Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=()
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+Cache-Control: no-store
+Set-Cookie: sid=abc; HttpOnly; Secure; SameSite=Lax`;
+  const base = {
+    targetUrl: 'https://mail.example.in',
+    rawHeaders: cleanHeaders,
+    tlsProtocol: 'TLSv1.3',
+    tlsDaysRemaining: 80,
+    securityTxt: 'Contact: mailto:sec@example.in\nExpires: 2029-01-01T00:00:00.000Z',
+    robotsTxt: 'User-agent: *\nDisallow:',
+  };
+
+  // No MX, no SPF, no DMARC, CAA present: email = 100 - 12 - 12 = 76 (B), never A.
+  const noMail = auditWebsiteSnapshot({
+    ...base,
+    dns: { domain: 'example.in', spf: [], dmarc: [], caa: ['0 issue "letsencrypt.org"'], dkimSelectorsFound: [], mxCount: 0 },
+  });
+  assert.equal(noMail.dnsScore, 76);
+  assert.equal(scoreToGrade(noMail.dnsScore ?? 0), 'B');
+  assert.equal(noMail.score, combineWebsiteScores(noMail.webOnlyScore, noMail.dnsScore));
+  assert.equal(noMail.grade, scoreToGrade(noMail.score));
+  const titles = noMail.findings.map((f) => f.title);
+  assert.ok(titles.includes('No SPF record'));
+  assert.ok(titles.includes('No DMARC record'));
+
+  // With MX (and DKIM/CAA also missing) email score is lower still.
+  const withMail = auditWebsiteSnapshot({
+    ...base,
+    dns: { domain: 'example.in', spf: [], dmarc: [], caa: [], dkimSelectorsFound: [], mxCount: 2 },
+  });
+  assert.ok((withMail.dnsScore ?? 100) <= 76);
+  assert.notEqual(scoreToGrade(withMail.dnsScore ?? 0), 'A');
+  assert.equal(withMail.findings.find((f) => f.id === 'dns-spf-missing')?.severity, 'high');
+  assert.equal(withMail.findings.find((f) => f.id === 'dns-dmarc-missing')?.severity, 'high');
+  assert.equal(withMail.score, combineWebsiteScores(withMail.webOnlyScore, withMail.dnsScore));
+
+  // No DNS data: overall is the website score alone.
+  const noDns = auditWebsiteSnapshot({ ...base });
+  assert.equal(noDns.dnsScore, null);
+  assert.equal(noDns.score, noDns.webOnlyScore);
+});

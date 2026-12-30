@@ -17,6 +17,20 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Payments are not live until the server says Razorpay is configured.
+  // Default to honest waitlist wording upfront; remember a configured
+  // response so later visits show real checkout. Never look live early.
+  const [paymentsLive, setPaymentsLive] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.localStorage.getItem('complyos:payments-live') === '1'
+  );
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/checkout-status.php', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled && d && typeof d.configured === 'boolean') setPaymentsLive(d.configured); })
+      .catch(() => { /* keep waitlist wording */ });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const onComplete = () =>
@@ -24,6 +38,15 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
     window.addEventListener('complyos:checkout-complete', onComplete);
     return () => window.removeEventListener('complyos:checkout-complete', onComplete);
   }, []);
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected]);
 
   async function handleSubscribe(e: React.FormEvent) {
     e.preventDefault();
@@ -49,6 +72,10 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
       domain: cleanedDomain,
     });
 
+    if (result.configured) {
+      setPaymentsLive(true);
+      try { window.localStorage.setItem('complyos:payments-live', '1'); } catch { /* private mode */ }
+    }
     if (result.ok) {
       setBusy(false);
       return; // Razorpay window is open; completion arrives via event + webhook.
@@ -171,7 +198,7 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
                     : 'border border-[#e5e7eb] bg-white text-[#0f172a] hover:border-[#bfdbfe] hover:text-[#1d4ed8]'
                 }`}
               >
-                {plan.cta}
+                {paymentsLive || plan.id === 'free' || plan.id === 'enterprise' ? plan.cta : 'Join waitlist'}
               </button>
             </article>
           );
@@ -180,7 +207,9 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
 
       <div className="mx-auto mt-8 grid max-w-[920px] grid-cols-1 gap-3 text-left sm:grid-cols-3">
         {[
-          { icon: Lock, title: 'Secure Razorpay checkout', body: 'UPI Autopay, cards and netbanking. We never see card details.' },
+          paymentsLive
+            ? { icon: Lock, title: 'Secure Razorpay checkout', body: 'UPI Autopay, cards and netbanking. We never see card details.' }
+            : { icon: Lock, title: 'Payments opening soon', body: 'Join the waitlist today — no payment is taken until checkout goes live.' },
           { icon: RotateCcw, title: '14-day money-back', body: 'On your first payment. Cancel anytime, access to period end.' },
           { icon: ShieldCheck, title: 'GST invoice included', body: 'Every payment gets a GST invoice by email.' },
         ].map(({ icon: Icon, title, body }) => (
@@ -225,12 +254,12 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
       </div>
 
       {selected && (
-        <div className="fixed inset-0 z-50 grid place-items-end bg-slate-950/55 p-0 backdrop-blur-sm sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`Subscribe to ${selected.name}`}>
+        <div className="fixed inset-0 z-50 grid place-items-end bg-slate-950/55 p-0 backdrop-blur-sm sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-label={paymentsLive ? `Subscribe to ${selected.name}` : `Join the ${selected.name} waitlist`} onClick={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
           <form onSubmit={handleSubscribe} className="max-h-[92dvh] w-full max-w-[460px] overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl sm:p-7">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-[18px] font-bold text-[#0f172a]">
-                  {selected.name} · {cycle}
+                  {paymentsLive ? `${selected.name} · ${cycle}` : `Join the waitlist — ${selected.name} · ${cycle}`}
                 </h3>
                 <p className="mt-0.5 text-[13.5px] text-[#64748b]">
                   {formatInr(planPriceInr(selected, cycle) ?? 0)} / {cycle === 'annual' ? 'year' : 'month'} + GST · {selected.domains}
@@ -240,16 +269,27 @@ export function PricingSection({ onScanFree, compact = false }: PricingSectionPr
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
+            {!paymentsLive && (
+              <p className="mt-4 rounded-xl border border-[#fde68a] bg-[#fffbeb] px-3.5 py-3 text-[13.5px] leading-relaxed text-[#92400e]">
+                Payments are not live yet, so there is nothing to pay today. Join the
+                waitlist and we will email you first when checkout opens, with founding
+                pricing locked in.
+              </p>
+            )}
             <label className="mt-5 block text-[13px] font-semibold text-[#334155]" htmlFor="checkout-email">Work email</label>
             <input id="checkout-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#e5e7eb] px-3 text-[16px] text-[#0f172a] outline-none focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/10" />
             <label className="mt-4 block text-[13px] font-semibold text-[#334155]" htmlFor="checkout-domain">Primary domain (for external monitoring)</label>
             <input id="checkout-domain" type="text" required value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="Enter your website" autoCapitalize="none" spellCheck={false} className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#e5e7eb] px-3 text-[16px] text-[#0f172a] outline-none focus:border-[#1d4ed8] focus:ring-4 focus:ring-[#1d4ed8]/10" />
             {error && <p role="alert" className="mt-3 text-[13px] font-medium text-[#b91c1c]">{error}</p>}
             <button type="submit" disabled={busy} className="mt-6 inline-flex min-h-[54px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1d4ed8] px-4 text-[15.5px] font-semibold text-white shadow-[0_12px_28px_rgba(29,78,216,0.28)] transition hover:bg-[#1e40af] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/30 disabled:cursor-not-allowed disabled:opacity-60">
-              {busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Starting checkout…</> : 'Continue to secure payment'}
+              {busy
+                ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> {paymentsLive ? 'Starting checkout…' : 'Joining waitlist…'}</>
+                : paymentsLive ? 'Continue to secure payment' : 'Join waitlist'}
             </button>
             <p className="mt-3 text-center text-[12px] leading-relaxed text-[#64748b]">
-              UPI, cards and netbanking via Razorpay. We never see or store your card details.
+              {paymentsLive
+                ? 'UPI, cards and netbanking via Razorpay. We never see or store your card details.'
+                : 'No card details asked, no payment taken. One email when payments open.'}
             </p>
           </form>
         </div>

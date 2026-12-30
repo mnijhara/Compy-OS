@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { redactSecrets } from '../engine/export';
-import { buildGitHubIssueUrl, buildJiraTicketText } from '../engine/enterprise';
+import { buildJiraTicketText } from '../engine/enterprise';
 import {
   FREE_WEBSITE_SCAN_LIMITATIONS,
   FREE_WEBSITE_SCAN_SCOPE,
@@ -645,14 +645,6 @@ export function ExternalAuditView({
               {f.code && <span className="font-mono">{f.code}</span>}
               <span>Observed: {redactSecrets(f.observed).slice(0, 90)}</span>
               <span>· DPDP: {fw.dpdpRule6}</span>
-              <a
-                href={buildGitHubIssueUrl(effectiveRepo, f, prefix === 'gh' ? (ghResult?.repo ?? effectiveRepo) : webResult.targetUrl)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#1d4ed8] hover:underline"
-              >
-                GitHub issue
-              </a>
               <button
                 type="button"
                 onClick={() =>

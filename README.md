@@ -19,7 +19,7 @@ external surface of the same audit. Live app: https://complyos.online/
   exposed paths and outdated server banners. Copyable fixes, with
   Markdown / JSON / PDF exports.
 - **Organisation scan** — up to 10 sites in one worst-first table with a
-  plain-English group summary, versioned scoring (`web-2026.12.3`) and
+  plain-English group summary, versioned scoring (`web-2026.12.4`) and
   split sub-scores for browser & connection safety (Headers & TLS) and
   email spoofing protection (Email DNS).
 
