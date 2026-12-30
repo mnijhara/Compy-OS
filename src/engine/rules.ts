@@ -1489,9 +1489,74 @@ export const BUILTIN_RULES: AuditRule[] = [
     match: regexLineMatcher(/(?:privateKey|signingKey|mnemonic|seedPhrase)\s*[:=]\s*['\"][A-Za-z0-9 ]{20,}['\"]/i),
   },
 
+  {
+    id: 'SEC-081', title: 'Source maps shipped to production', category: 'security', severity: 'medium', cweOrPattern: 'CWE-540',
+    summary: 'Public .map files expose original source, comments, internal paths and logic to anyone who views page source.',
+    blastRadius: 'Attackers read your real code and find weak spots faster; vendor IP leaks.',
+    remediation: 'Ask your website vendor to disable source maps in the production build (sourcemap: false) or upload them only to your error tracker, then redeploy and confirm the .map URL returns 404.',
+    safeExample: `// vite.config: build: { sourcemap: false } // maps kept private in error tracker`,
+    match: regexLineMatcher(/(?:sourcemap\s*[:=]\s*true|sourceMappingURL\s*=\s*\S+\.map|devtool\s*:\s*['"]source-map['"])/i),
+  },
+  {
+    id: 'SEC-082', title: 'Staging/dev/internal URLs in shipped code or config', category: 'security', severity: 'medium', cweOrPattern: 'CWE-540',
+    summary: 'Staging, dev, test or internal hostnames in production code hand attackers a map of weaker environments to try first.',
+    blastRadius: 'Staging usually has weaker passwords and real data copies; it becomes the entry point.',
+    remediation: 'Have your vendor remove staging/dev/internal URLs from production builds, keep them in environment config per deployment, and put staging behind login/VPN with no real customer data.',
+    safeExample: `// API base from environment config per deployment; staging behind SSO/VPN`,
+    match: regexLineMatcher(/https?:\/\/(?:staging|dev|test|qa|uat|internal|preprod)[.-][a-z0-9.-]+|https?:\/\/[a-z0-9.-]+\.local\b/i),
+  },
+  {
+    id: 'SEC-083', title: 'Hardcoded employee email addresses in shipped code', category: 'security', severity: 'low', cweOrPattern: 'CWE-359',
+    summary: 'Named employee emails in public code/config feed phishing, help-desk impersonation and org-chart harvesting.',
+    blastRadius: 'Targeted phishing against named staff, including finance and IT approvers.',
+    remediation: 'Replace personal addresses in shipped code with role mailboxes (support@, it@) or server-side config, and remind staff that named approvers get impersonated — verify payment changes by callback.',
+    safeExample: `// alerts to it@yourcompany.in (role mailbox), never a named person in client code`,
+    match: regexLineMatcher(/(?:adminEmail|ownerEmail|alertEmail|contactEmail)\s*[:=]\s*['"][a-z]+\.[a-z]+@[a-z0-9.-]+\.[a-z]{2,}['"]/i),
+  },
+  {
+    id: 'SEC-084', title: 'Public cloud storage bucket URL in code/config', category: 'security', severity: 'high', cweOrPattern: 'CWE-732',
+    summary: 'S3/GCS/Azure blob URLs in shipped code often point at buckets that allow public listing or download of uploads and backups.',
+    blastRadius: 'Customer documents, invoices or backups downloadable by anyone who guesses or finds the URL.',
+    remediation: 'Ask your vendor to confirm the bucket blocks public access, serve files via signed expiring URLs, and rotate anything sensitive that was ever public. Test the bucket URL logged out.',
+    safeExample: `// private bucket + signed URL (expires in minutes) generated server-side`,
+    match: regexLineMatcher(/(?:[a-z0-9.-]+\.s3[.-][a-z0-9-]*\.amazonaws\.com|storage\.googleapis\.com\/[a-z0-9._-]+|[a-z0-9]+\.blob\.core\.windows\.net)/i),
+  },
+  {
+    id: 'SEC-085', title: 'Swagger/OpenAPI docs exposed in production config', category: 'security', severity: 'medium', cweOrPattern: 'CWE-540',
+    summary: 'Public API docs list every endpoint, parameter and admin route — a ready-made attack menu.',
+    blastRadius: 'Attackers enumerate admin/payment endpoints without guessing.',
+    remediation: 'Disable Swagger/OpenAPI UI in production or put it behind staff login; keep docs in your internal wiki for vendors who need them.',
+    safeExample: `// swagger enabled only when NODE_ENV !== 'production'`,
+    match: regexLineMatcher(/(?:swagger|openapi|api-docs)[^\n]*(?:enabled\s*[:=]\s*true|setup\s*\(|serve\s*\()/i),
+  },
+  {
+    id: 'SEC-086', title: 'Directory listing / autoindex enabled', category: 'security', severity: 'medium', cweOrPattern: 'CWE-548',
+    summary: 'Autoindex lets anyone browse folders and download backups, uploads and config files by name.',
+    blastRadius: 'Public browsing of files never meant to be linked.',
+    remediation: 'Turn autoindex off on the web server (nginx autoindex off; Apache Options -Indexes), then test a folder URL logged out — it should return 403/404.',
+    safeExample: `// nginx: autoindex off;  Apache: Options -Indexes`,
+    match: regexLineMatcher(/(?:autoindex\s+on|Options\s+\+?Indexes\b|directoryListing\s*[:=]\s*true)/i),
+  },
+  {
+    id: 'SEC-087', title: 'Session replay/analytics capturing sensitive input', category: 'security', severity: 'high', cweOrPattern: 'CWE-359',
+    summary: 'Replay/analytics tools recording form input can capture passwords, OTPs, card and Aadhaar/PAN entries and send them to a third party.',
+    blastRadius: 'Customer credentials and DPDP-regulated data leak to an analytics vendor.',
+    remediation: 'Mask all inputs in replay tools (maskAllInputs), exclude login/payment/KYC pages entirely, and get the vendor to confirm in writing what is captured and where it is stored.',
+    safeExample: `// replay init: maskAllInputs: true; exclude /login, /pay, /kyc routes`,
+    match: regexLineMatcher(/(?:fullstory|hotjar|logrocket|clarity|sessionReplay)[^\n]*(?:maskAllInputs\s*[:=]\s*false|recordInput|unmask)/i),
+  },
+  {
+    id: 'SEC-088', title: 'Client-side API key in shipped JS/config', category: 'security', severity: 'high', cweOrPattern: 'CWE-798',
+    summary: 'API keys in browser-shipped JS/config are public — anyone can copy and abuse them against your quota, billing or data.',
+    blastRadius: 'Quota/billing abuse, data access, impersonation of your app.',
+    remediation: 'Move the key server-side behind your own API, restrict any truly public key by domain/referrer and scope, and rotate the exposed key — assume it is already copied.',
+    safeExample: `// browser calls your server; server holds the key in env/secret manager`,
+    match: regexLineMatcher(/(?:apiKey|api_key|clientSecret)\s*[:=]\s*['"][A-Za-z0-9_\-]{20,}['"]/i),
+  },
+
 ];
 
-export const RULE_PACK_VERSION = '2026.12.6';
+export const RULE_PACK_VERSION = '2026.12.7';
 
 const MAX_CUSTOM_PATTERN_LENGTH = 240;
 

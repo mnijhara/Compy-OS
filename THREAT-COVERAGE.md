@@ -13,6 +13,7 @@ known door behind the world's major breaches, prove it, and keep watching.
 | Edge/VPN zero-days (Ivanti, Cisco ASA, SharePoint, Oracle EBS) | Unpatched internet-facing devices mass-exploited | EOL banner + exposed-path checks, KEV-driven patch priority, SEC-066 exposed admin ports |
 | Forgotten vendor credential (Klue) | 2022 pilot credential never revoked | Vendor Mode, SEC-057 static keys, credential inventory/rotation |
 | Admin credential + legitimate tool abuse (Intune wipe) | Compromised admin sent remote wipe | SEC-059 admin-route auth, SEC-077 MFA, least privilege, audit logging |
+| Public OSINT / AI pentest tooling (Maigret, Shodan, Holehe, HexStrike, Shannon pattern) | Attackers map footprint with public tools | SEC-081..088 public-footprint rules, subdomain discovery, exposed-path checks |
 | Hot-wallet signing compromise (crypto heists) | Online signing service drained funds | SEC-080 hot signing keys, SEC-052 approval guards |
 | BOLA/IDOR (OWASP A01/API1) | Change an id, read others' records | SEC-068 ownership check, SEC-069 mass assignment |
 | Fail-open errors (OWASP A10) | Error path allows access | SEC-070 fail-open catch |
@@ -20,7 +21,7 @@ known door behind the world's major breaches, prove it, and keep watching.
 
 ## Defence layers in the product
 
-1. **Prevent** — 80 local rules (code/cloud/containers/mobile/CI), SBOM/CVEs,
+1. **Prevent** — 88 local rules (code/cloud/containers/mobile/CI), SBOM/CVEs,
    release gate pass/warn/block, policy thresholds.
 2. **Expose** — free quick scan (headers/TLS/email DNS/exposed paths/EOL),
    organisation scan worst-first.

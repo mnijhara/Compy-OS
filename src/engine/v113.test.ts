@@ -17,9 +17,9 @@ import {
 } from './enterprise';
 import { mapRuleCodeToFrameworks } from './frameworks';
 
-test('v1.13.0 Rulepack includes 80 rules covering Java, .NET, PHP, Python, cloud, Docker, Terraform, mobile, and logging', () => {
-  assert.equal(RULE_PACK_VERSION, '2026.12.6');
-  assert.equal(BUILTIN_RULES.length, 80);
+test('v1.13.0 Rulepack includes 88 rules covering Java, .NET, PHP, Python, cloud, Docker, Terraform, mobile, and logging', () => {
+  assert.equal(RULE_PACK_VERSION, '2026.12.7');
+  assert.equal(BUILTIN_RULES.length, 88);
 
   const report = runLocalAudit(
     [

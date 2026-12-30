@@ -40,7 +40,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         </h1>
         <p className="mx-auto mt-4 max-w-[620px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">
           Get a grade from A to F in seconds, with the exact fixes in plain language.
-          No signup. Then audit code, cloud and releases locally with 80 rules — nothing uploaded.
+          No signup. Then audit code, cloud and releases locally with 88 rules — nothing uploaded.
         </p>
 
         <form onSubmit={handleSubmit} className="mx-auto mt-7 max-w-[640px] text-left">
@@ -63,7 +63,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         </ul>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[13.5px] text-[#64748b]">
           <button type="button" onClick={()=>onLaunchConsole('external','website')} className="inline-flex min-h-[40px] cursor-pointer items-center font-semibold text-[#1d4ed8] underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">See a sample report</button>
-          <button type="button" onClick={onScanFolder} className="inline-flex min-h-[40px] cursor-pointer items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Or audit code locally — 80 rules, zero upload</button>
+          <button type="button" onClick={onScanFolder} className="inline-flex min-h-[40px] cursor-pointer items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Or audit code locally — 88 rules, zero upload</button>
         </div>
       </section>
 
@@ -123,7 +123,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
                 <span className="min-w-0 pt-1"><span className="block text-[16px] font-bold tracking-tight text-[#0f172a]">{title}</span><span className="mt-1 block max-w-[560px] text-[14.5px] leading-relaxed text-[#64748b]">{body}</span></span>
               </li>))}
           </ol>
-          <p className="mt-8 flex max-w-[560px] items-start gap-2.5 rounded-xl bg-[#f8fafc] px-4 py-3.5 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Scoring is versioned and explained on every report, including what the scan could not check. Need more depth? The local code audit runs 80 rules on your own machine — nothing is uploaded.</p>
+          <p className="mt-8 flex max-w-[560px] items-start gap-2.5 rounded-xl bg-[#f8fafc] px-4 py-3.5 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Attackers use public tools to map what your company exposes. This scan shows what they can see publicly — and the exact fix for each item. Scoring is versioned and explained on every report, including what the scan could not check. Need more depth? The local code audit runs 88 rules on your own machine — nothing is uploaded.</p>
         </div>
         <aside className="relative h-fit overflow-hidden rounded-3xl bg-[#0f172a] p-7 text-white shadow-[0_24px_50px_rgba(15,23,42,0.28)] sm:p-8">
           <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#1d4ed8]/35 blur-3xl" />

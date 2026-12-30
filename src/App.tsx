@@ -110,7 +110,7 @@ const TOOL_MENU_ITEMS: {
 }[] = [
   { id: 'external', externalMode: 'website', label: 'Website scan', desc: 'Grade, headers, TLS & email DNS', icon: ShieldCheck },
   { id: 'external', externalMode: 'org', label: 'Organisation scan', desc: 'Every site in your group, worst first', icon: Scale },
-  { id: 'workspace', label: 'Code audit', desc: '80 local rules + SBOM check', icon: Shield },
+  { id: 'workspace', label: 'Code audit', desc: '88 local rules + SBOM check', icon: Shield },
   { id: 'rollout', label: 'Before you release', desc: 'Compare the old and new release (rollout gate)', icon: GitCompare },
   { id: 'external', externalMode: 'github', label: 'GitHub & CI audit', desc: 'Actions YAML & branch protection', icon: GitBranch },
   { id: 'dashboard', label: 'Dashboard', desc: 'Fixes with vendors, awaiting rescan', icon: History },
@@ -852,7 +852,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.31.0 · Checks updated Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.32.0 · Checks updated Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
