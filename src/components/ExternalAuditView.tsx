@@ -53,6 +53,7 @@ import {
 import type { AuditReport, FindingSeverity } from '../engine/types';
 import { buildShareLink } from '../engine/shareLink';
 import { buildExecutiveBriefingHtml } from '../engine/executiveBriefing';
+import { buildVendorFixLink, saveFixAssignment } from '../engine/vendorLink';
 import type { ExternalAuditState } from '../utils/storage';
 import { triggerLocalDownload } from '../utils/localFileReader';
 import { DetailedAuditCard } from './DetailedAuditCard';
@@ -657,6 +658,27 @@ export function ExternalAuditView({
               >
                 {copiedKey === `jira-${key}` ? 'Jira copied' : 'Copy Jira'}
               </button>
+              {prefix !== 'gh' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const vendorName = window.prompt('Vendor name (who owns this fix)?', '') ?? undefined;
+                    const assignment = {
+                      domain: webResult.hostname, findingId: f.id, title: f.title, severity: f.severity,
+                      fixRecord: f.fixCommand, remediation: f.remediation,
+                      vendorName: vendorName?.trim() || undefined,
+                      dueDate: new Date(Date.now() + 7 * 86400000).toISOString(),
+                    };
+                    const link = buildVendorFixLink(window.location.origin + window.location.pathname, assignment);
+                    saveFixAssignment({ id: `${webResult.hostname}-${f.id}`, assignment, status: 'assigned', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+                    copyWithFeedback(`vendor-${key}`, link);
+                  }}
+                  className="text-[#1d4ed8] hover:underline cursor-pointer min-h-[36px] inline-flex items-center font-semibold"
+                  title="Copy a no-login link with the exact fix for your vendor. Expires in 14 days."
+                >
+                  {copiedKey === `vendor-${key}` ? 'Vendor link copied' : 'Send to vendor'}
+                </button>
+              )}
             </div>
           </div>
         )}

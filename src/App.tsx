@@ -61,6 +61,9 @@ import { PricingSection } from './components/PricingSection';
 import { AccountSection } from './components/AccountSection';
 import { LegalPage } from './components/LegalPages';
 import { SharedReportView } from './components/SharedReportView';
+import { VendorFixView } from './components/VendorFixView';
+import { DashboardView } from './components/DashboardView';
+import { parseVendorFixLink } from './engine/vendorLink';
 import { parseShareLink } from './engine/shareLink';
 
 const RolloutGateView = lazy(() =>
@@ -95,7 +98,8 @@ export type NavSection =
   | 'terms'
   | 'refunds'
   | 'privacyPolicy'
-  | 'trust';
+  | 'trust'
+  | 'dashboard';
 
 const TOOL_MENU_ITEMS: {
   id: NavSection;
@@ -109,7 +113,7 @@ const TOOL_MENU_ITEMS: {
   { id: 'workspace', label: 'Code audit', desc: '80 local rules + SBOM check', icon: Shield },
   { id: 'rollout', label: 'Before you release', desc: 'Compare the old and new release (rollout gate)', icon: GitCompare },
   { id: 'external', externalMode: 'github', label: 'GitHub & CI audit', desc: 'Actions YAML & branch protection', icon: GitBranch },
-  { id: 'history', label: 'Audit history', desc: 'Local dated runs & evidence', icon: History },
+  { id: 'dashboard', label: 'Dashboard', desc: 'Fixes with vendors, awaiting rescan', icon: History },
 ];
 
 function computeBaselineVerdict(report: AuditReport, policy: AuditPolicy): GateVerdict {
@@ -142,6 +146,7 @@ const ROUTES: Record<string, { tab: NavSection; mode?: ExternalAuditMode }> = {
   '/pricing': { tab: 'pricing' },
   '/trust': { tab: 'trust' },
   '/signin': { tab: 'account' },
+  '/dashboard': { tab: 'dashboard' },
   '/terms': { tab: 'terms' },
   '/refunds': { tab: 'refunds' },
   '/privacy-policy': { tab: 'privacyPolicy' },
@@ -192,6 +197,9 @@ export default function App() {
   const [pendingAutoWebUrl, setPendingAutoWebUrl] = useState<string | null>(null);
   const [sharedReport] = useState(() =>
     typeof window !== 'undefined' ? parseShareLink(window.location.hash) : null
+  );
+  const [vendorFix] = useState(() =>
+    typeof window !== 'undefined' ? parseVendorFixLink(window.location.hash) : null
   );
   const [sessionScanCount, setSessionScanCount] = useState(1);
   const [lastSkippedInfo, setLastSkippedInfo] = useState<{
@@ -721,7 +729,9 @@ export default function App() {
               : 'flex-1 max-w-[1240px] py-8 sm:py-12'
         }`}
       >
-        {viewMode === 'landing' && sharedReport?.summary ? (
+        {vendorFix?.assignment ? (
+          <VendorFixView assignment={vendorFix.assignment} expired={vendorFix.expired} onRescan={() => navigateTo('external', 'website')} />
+        ) : viewMode === 'landing' && sharedReport?.summary ? (
           <SharedReportView
             summary={sharedReport.summary}
             expiresAt={sharedReport.expiresAt}
@@ -829,6 +839,7 @@ export default function App() {
             )}
             {activeNav === 'pricing' && (<PricingSection onScanFree={() => navigateTo('external', 'website')} />)}
             {activeNav === 'account' && <AccountSection />}
+            {activeNav === 'dashboard' && <DashboardView onScan={() => navigateTo('external', 'website')} onOpenOrg={() => navigateTo('external', 'org')} />}
             {activeNav === 'terms' && <LegalPage page="terms" />}
             {activeNav === 'refunds' && <LegalPage page="refunds" />}
             {activeNav === 'privacyPolicy' && <LegalPage page="privacy" />}
@@ -841,7 +852,7 @@ export default function App() {
       <footer className="no-print border-t border-[#e5e7eb] bg-white/85 backdrop-blur mt-16">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-4 text-[13px] text-[#64748b] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <nav className="flex flex-wrap items-center gap-x-5 gap-y-2" aria-label="Footer">
-            <span className="font-mono text-[11.5px]">v1.29.0 · Checks updated Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
+            <span className="font-mono text-[11.5px]">v1.30.0 · Checks updated Dec 2026 · Rulepack {RULE_PACK_VERSION}</span>
             <button
               type="button"
               onClick={() => navigateTo('trust')}
