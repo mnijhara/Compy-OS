@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, BellRing, Building2, CheckCircle2, FileSearch, Globe2, Lock, ShieldCheck, Wrench } from 'lucide-react';
 import { validateAuditUrl } from '../engine/liveAudit';
-import { BUILTIN_RULES } from '../engine/rules';
+import { BUILTIN_RULES, RULE_PACK_VERSION } from '../engine/rules';
 import type { NavSection } from '../App';
 import type { ExternalAuditMode } from './ExternalAuditView';
 import { PricingSection } from './PricingSection';
@@ -40,7 +40,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         </h1>
         <p className="mx-auto mt-4 max-w-[620px] text-[16.5px] leading-relaxed text-[#475569] sm:text-[18px]">
           Get a grade from A to F in seconds, with the exact fixes in plain language.
-          No signup. Then audit code, cloud and releases locally with 88 rules — nothing uploaded.
+          No signup. Then audit code, cloud and releases locally with {BUILTIN_RULES.length} rules — nothing uploaded.
         </p>
 
         <form onSubmit={handleSubmit} className="mx-auto mt-7 max-w-[640px] text-left">
@@ -63,7 +63,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         </ul>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[13.5px] text-[#64748b]">
           <button type="button" onClick={()=>onLaunchConsole('external','website')} className="inline-flex min-h-[40px] cursor-pointer items-center font-semibold text-[#1d4ed8] underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">See a sample report</button>
-          <button type="button" onClick={onScanFolder} className="inline-flex min-h-[40px] cursor-pointer items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Or audit code locally — 88 rules, zero upload</button>
+          <button type="button" onClick={onScanFolder} className="inline-flex min-h-[40px] cursor-pointer items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Or audit code locally — {BUILTIN_RULES.length} rules, zero upload</button>
         </div>
       </section>
 
@@ -92,7 +92,7 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
         <span aria-hidden="true">·</span>
         <a href="https://github.com/mnijhara/Compy-OS/blob/main/METHODOLOGY.md" target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">Public methodology</a>
         <span aria-hidden="true">·</span>
-        <span className="inline-flex min-h-[36px] items-center">Checks updated 4 Dec 2026</span>
+        <span className="inline-flex min-h-[36px] items-center">Rulepack {RULE_PACK_VERSION} · {BUILTIN_RULES.length} local rules</span>
         <span aria-hidden="true">·</span>
         <a href="mailto:hello@complyos.online" className="inline-flex min-h-[36px] items-center font-medium underline-offset-4 hover:text-[#1d4ed8] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d4ed8]/25">hello@complyos.online</a>
       </p>
@@ -115,15 +115,15 @@ export function LandingPage({ onLaunchConsole, onScanFolder, onAuditWebsite }: L
       <section className="mt-16 grid gap-10 lg:mt-24 lg:grid-cols-[1fr_380px] lg:gap-16">
         <div className="min-w-0">
           <p className="text-[11.5px] font-bold uppercase tracking-[0.08em] text-[#1d4ed8]">Workflow</p>
-          <h2 className="mt-1.5 text-[26px] font-bold tracking-tight text-[#0f172a]">How it works</h2>
+          <h2 className="mt-1.5 text-[26px] font-bold tracking-tight text-[#0f172a]">One loop, from scan to proof</h2>
           <ol className="mt-8 space-y-7">
-            {[['Enter your domain','Type your website and tick that you own it or are authorised to check it. We read only public headers, the TLS certificate and email DNS — no login, no signup.'],['Get a grade and a plain verdict','In seconds you get a grade from A to F and one clear line on what matters most — for example, whether anyone can send email pretending to be your domain.'],['Fix the exact records','Each finding shows the exact DNS or header record to add, ready to copy and hand to whoever runs your website or email. Then rescan to confirm the fix, or turn on monitoring so we alert you before a certificate expires or a record changes.']].map(([title,body],i)=>(
+            {[['Scan','Enter your website and tick that you own it or are authorised to check it. We read only public headers, the TLS certificate and email DNS — no login, no signup. Code, cloud and release checks run on your own machine.'],['Get a verdict, not a dump','In seconds: a grade from A to F and one clear line on what matters most — for example, whether anyone can send email pretending to be your domain. Findings are mapped to DPDP, CERT-In, RBI and SEBI CSCRF evidence.'],['Assign the fix to your vendor','Each finding shows the exact DNS or header record to add, ready to copy. Send it to whoever runs your website or email — vendors get a fix page and never need an account.'],['Rescan confirms — only then is it closed','A fix is not closed because someone says it is done. Rescan, and the finding closes only when the check itself passes.'],['Monitor and prove it','Certificates expire and records get changed. Monitoring alerts you before a small change becomes an outage or a spoofing hole, and every report keeps its own URL as evidence you can share.']].map(([title,body],i)=>(
               <li key={title} className="flex gap-4">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-b from-[#1e293b] to-[#0f172a] text-[14px] font-bold text-white shadow-[0_6px_16px_rgba(15,23,42,0.25)]">{i+1}</span>
                 <span className="min-w-0 pt-1"><span className="block text-[16px] font-bold tracking-tight text-[#0f172a]">{title}</span><span className="mt-1 block max-w-[560px] text-[14.5px] leading-relaxed text-[#64748b]">{body}</span></span>
               </li>))}
           </ol>
-          <p className="mt-8 flex max-w-[560px] items-start gap-2.5 rounded-xl bg-[#f8fafc] px-4 py-3.5 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Attackers use public tools to map what your company exposes. This scan shows what they can see publicly — and the exact fix for each item. Scoring is versioned and explained on every report, including what the scan could not check. Need more depth? The local code audit runs 88 rules on your own machine — nothing is uploaded.</p>
+          <p className="mt-8 flex max-w-[560px] items-start gap-2.5 rounded-xl bg-[#f8fafc] px-4 py-3.5 text-[13.5px] leading-relaxed text-[#64748b]"><Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8]" aria-hidden="true" />Attackers use public tools to map what your company exposes. This scan shows what they can see publicly — and the exact fix for each item. Scoring is versioned and explained on every report, including what the scan could not check. Need more depth? The local code audit runs {BUILTIN_RULES.length} rules on your own machine — nothing is uploaded.</p>
         </div>
         <aside className="relative h-fit overflow-hidden rounded-3xl bg-[#0f172a] p-7 text-white shadow-[0_24px_50px_rgba(15,23,42,0.28)] sm:p-8">
           <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#1d4ed8]/35 blur-3xl" />
